@@ -47,7 +47,6 @@ const BRAND = {
   softBg: '#eef7f9',
   surface: '#ffffff',
   border: '#d6e3e7',
-  borderStrong: '#b6cbd1',
   ink: '#1f2937',
   muted: '#6b7280',
 };
@@ -127,7 +126,6 @@ export function GuardiaPermisos({ children }: { children: React.ReactNode }) {
     return clinicas.filter((cl) => cuentaActual.clinicasPermitidas.includes(cl.id));
   }, [clinicas, cuentaActual]);
 
-  // Si es profesional y la clínica activa no está entre sus clínicas permitidas, vuelve a su clínica permitida
   useEffect(() => {
     if (pathname === '/') return;
     if (!cuentaActual || cuentaActual.rol === 'GESTOR') {
@@ -169,14 +167,19 @@ export function GuardiaPermisos({ children }: { children: React.ReactNode }) {
 
   const seccionPermitida =
     !cuentaActual ||
-    cuentaActual.rol === 'GESTOR' ||
-    !seccionActual ||
-    cuentaActual.seccionesPermitidas.includes(seccionActual);
+    (cuentaActual.rol === 'GESTOR'
+      ? !seccionActual || seccionActual === 'clinicas'
+      : !seccionActual ||
+        (seccionActual !== 'clinicas' &&
+          cuentaActual.seccionesPermitidas.includes(seccionActual)));
 
   const primeraRutaPermitida =
-    cuentaActual?.seccionesPermitidas
-      .map((s) => SECCION_A_RUTA[s]?.href)
-      .find(Boolean) || '/';
+    cuentaActual?.rol === 'GESTOR'
+      ? '/clinicas'
+      : cuentaActual?.seccionesPermitidas
+          .filter((s) => s !== 'clinicas')
+          .map((s) => SECCION_A_RUTA[s]?.href)
+          .find(Boolean) || '/';
 
   if (!seccionPermitida) {
     return (
@@ -208,8 +211,7 @@ export function GuardiaPermisos({ children }: { children: React.ReactNode }) {
           No tienes permiso para entrar a esta sección
         </h1>
         <p style={{ margin: 0, fontSize: '12px', color: BRAND.muted, lineHeight: 1.5 }}>
-          La cuenta <strong>{cuentaActual?.nombre}</strong> no tiene habilitado el apartado{' '}
-          <strong>{seccionActual ? SECCION_A_RUTA[seccionActual]?.label : pathname}</strong>. El gestor puede activar este espacio desde la entrada principal.
+          La cuenta <strong>{cuentaActual?.nombre}</strong> no tiene habilitado este apartado.
         </p>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '6px' }}>
@@ -228,7 +230,7 @@ export function GuardiaPermisos({ children }: { children: React.ReactNode }) {
               cursor: 'pointer',
             }}
           >
-            Ir a mi sección permitida →
+            Ir a mi espacio permitido →
           </button>
 
           <Link
