@@ -26,18 +26,15 @@ export function GestionProfesionalesBD() {
   const [mensaje, setMensaje] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Estado para alta nueva
   const [nuevoNombre, setNuevoNombre] = useState('');
   const [nuevaPassword, setNuevaPassword] = useState('');
   const [nuevaClinica, setNuevaClinica] = useState('NAV-CR2B');
   const [nuevasSecciones, setNuevasSecciones] = useState<string[]>(['Agenda', 'Pacientes']);
   const [guardandoAlta, setGuardandoAlta] = useState(false);
 
-  // Estado temporal de contraseñas por fila
   const [passwordsEdicion, setPasswordsEdicion] = useState<Record<string, string>>({});
   const [guardandoId, setGuardandoId] = useState<string | null>(null);
 
-  // Filtros
   const [busqueda, setBusqueda] = useState('');
   const [filtroClinica, setFiltroClinica] = useState('TODAS');
 
@@ -229,7 +226,10 @@ export function GestionProfesionalesBD() {
         </div>
       )}
 
-      <form onSubmit={crearProfesional} className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4">
+      <form
+        onSubmit={crearProfesional}
+        className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4"
+      >
         <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
           <input
             type="text"
