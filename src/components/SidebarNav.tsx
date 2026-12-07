@@ -123,7 +123,6 @@ export function SidebarNav() {
     return clinicas.filter((cl) => cuentaActual.clinicasPermitidas.includes(cl.id));
   }, [clinicas, cuentaActual]);
 
-  // En el índice solo aparecen las secciones de trabajo permitidas (nunca /login ni /gestor)
   const navItems = useMemo(() => {
     return SECCION_LINKS.filter(
       (sec) =>
@@ -131,6 +130,10 @@ export function SidebarNav() {
         cuentaActual?.seccionesPermitidas.includes(sec.seccion)
     );
   }, [cuentaActual]);
+
+  if (pathname === '/') {
+    return null;
+  }
 
   function onChangeClinica(nextId: string) {
     setActivaId(nextId);
@@ -152,11 +155,7 @@ export function SidebarNav() {
     <aside className={collapsed ? 'sidebar is-collapsed' : 'sidebar'}>
       <div>
         <div className="sidebar-top">
-          <Link
-            href={cuentaActual?.rol === 'GESTOR' ? '/clinicas' : '/inicio-profesional'}
-            className="sidebar-brand"
-            title="Clínica Dental Dr. Pablo Murillo"
-          >
+          <Link href="/" className="sidebar-brand" title="Entrada Principal">
             <svg
               xmlns="http://www.w3.org/2000/svg"
               viewBox="0 0 420 96"
@@ -311,7 +310,7 @@ export function SidebarNav() {
         </div>
         {!collapsed && (
           <Link
-            href="/login"
+            href="/"
             style={{
               display: 'block',
               textAlign: 'center',
@@ -324,7 +323,7 @@ export function SidebarNav() {
               borderRadius: '5px',
             }}
           >
-            Cambiar usuario / Login
+            Entrada / Cambiar usuario
           </Link>
         )}
       </div>
