@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { crearTokenFirmado } from '@/lib/firmaSesion';
 
 const NOMBRE_COOKIE = 'murillo_session';
 
@@ -11,7 +12,7 @@ interface CuentaDemo {
   seccionesPermitidas: string[];
 }
 
-// Sustituye esto por tu consulta a base de datos y hash de contraseña (bcrypt/argon2) en producción
+// Sustituye esto por tu consulta a base de datos y hash de contraseña en producción
 const CUENTAS_SERVIDOR: CuentaDemo[] = [
   {
     id: 'gestor-1',
@@ -47,17 +48,16 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // En producción conviene firmar este payload con HMAC/JWT y guardar un secreto en variables de entorno
   const payload = {
     usuarioId: cuenta.id,
     nombre: cuenta.nombre,
     rol: cuenta.rol,
     clinicasPermitidas: cuenta.clinicasPermitidas,
     seccionesPermitidas: cuenta.seccionesPermitidas,
-    exp: Date.now() + 1000 * 60 * 60 * 12, // 12 horas
+    exp: Date.now() + 1000 * 60 * 60 * 12,
   };
 
-  const token = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const token = crearTokenFirmado(payload);
 
   const res = NextResponse.json({
     ok: true,
