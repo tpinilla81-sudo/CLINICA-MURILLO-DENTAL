@@ -993,3 +993,494 @@ export default function AgendaPage() {
             )}
           </div>
         </aside>
+<main style={{ padding: '8px', backgroundColor: BRAND.surface, overflowX: 'auto' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            {visibleDocs.map((prof) => {
+              const pal = docColorMap[prof.id] || DOC_COLORS[0];
+              const profCitas = citasFiltradas.filter((c) =>
+                prof.id === 'NONE' ? !c.doctor : c.doctor?.id === prof.id
+              );
+              const cols =
+                vista === 'VISTA_5_DIAS'
+                  ? fiveDays.map((d) => ({
+                      key: d.iso,
+                      title: d.label,
+                      match: (c: CitaItem) => dStr(new Date(c.fechaHoraInicio)) === d.iso,
+                    }))
+                  : [
+                      {
+                        key: activeDate,
+                        title: new Date(activeDate + 'T12:00:00').toLocaleDateString('es-ES', {
+                          weekday: 'long',
+                          day: 'numeric',
+                          month: 'long',
+                        }),
+                        match: (c: CitaItem) =>
+                          dStr(new Date(c.fechaHoraInicio)) === activeDate,
+                      },
+                    ];
+
+              const colTemplate = '58px repeat(' + cols.length + ', minmax(150px, 1fr))';
+
+              return (
+                <div
+                  key={prof.id}
+                  style={{
+                    minWidth: '760px',
+                    border: `1px solid ${BRAND.borderStrong}`,
+                    borderRadius: '4px',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '5px 8px',
+                      backgroundColor: BRAND.softBg,
+                      borderBottom: `1px solid ${BRAND.borderStrong}`,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: '12px',
+                        height: '12px',
+                        backgroundColor: pal.bg,
+                        border: '1px solid ' + pal.border,
+                        borderRadius: '2px',
+                        display: 'inline-block',
+                      }}
+                    />
+                    <span style={{ fontWeight: 600, fontSize: '12px', color: BRAND.primary }}>
+                      {prof.label}
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: colTemplate,
+                      backgroundColor: BRAND.panelBg,
+                      borderBottom: `1px solid ${BRAND.borderStrong}`,
+                    }}
+                  >
+                    <div
+                      style={{
+                        padding: '5px 4px',
+                        textAlign: 'center',
+                        fontSize: '10px',
+                        fontWeight: 600,
+                        color: BRAND.muted,
+                        borderRight: `1px solid ${BRAND.borderStrong}`,
+                      }}
+                    >
+                      Hora
+                    </div>
+                    {cols.map((col, i) => (
+                      <div
+                        key={col.key}
+                        style={{
+                          padding: '5px 6px',
+                          textAlign: 'center',
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          color: BRAND.ink,
+                          textTransform: 'capitalize',
+                          borderRight:
+                            i < cols.length - 1 ? `1px solid ${BRAND.borderStrong}` : 'none',
+                        }}
+                      >
+                        {col.title}
+                      </div>
+                    ))}
+                  </div>
+
+                  <div
+                    style={{
+                      position: 'relative',
+                      height: gridHeight + 10 + 'px',
+                      paddingTop: '6px',
+                      display: 'grid',
+                      gridTemplateColumns: colTemplate,
+                    }}
+                  >
+                    <div
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        pointerEvents: 'none',
+                      }}
+                    >
+                      {slots.map((s) => (
+                        <div
+                          key={s.m}
+                          style={{
+                            position: 'absolute',
+                            top: 6 + s.m * pxPerMin + 'px',
+                            left: 0,
+                            right: 0,
+                            borderTop: s.isHour
+                              ? `1px solid ${BRAND.borderStrong}`
+                              : `1px dotted ${BRAND.border}`,
+                            display: 'flex',
+                            alignItems: 'center',
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: '58px',
+                              paddingLeft: '6px',
+                              fontSize: '10px',
+                              color: s.isHour ? BRAND.ink : BRAND.muted,
+                              fontWeight: s.isHour ? 600 : 400,
+                              transform: 'translateY(2px)',
+                            }}
+                          >
+                            {s.showLabel ? s.lbl : ''}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div style={{ borderRight: `1px solid ${BRAND.borderStrong}` }} />
+
+                    {cols.map((col, idxCol) => {
+                      const dayCitas = profCitas.filter(col.match);
+                      return (
+                        <div
+                          key={col.key}
+                          onClick={(e) => {
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            const relY = Math.max(0, e.clientY - rect.top - 6);
+                            const minsFromStart =
+                              Math.floor(relY / pxPerMin / stepMin) * stepMin;
+                            const absMin = horaInicio * 60 + minsFromStart;
+                            const hh = String(Math.floor(absMin / 60)).padStart(2, '0');
+                            const mm = String(absMin % 60).padStart(2, '0');
+                            openNew(prof.id, col.key, `${hh}:${mm}`);
+                          }}
+                          title="Clic para crear cita en este tramo"
+                          style={{
+                            position: 'relative',
+                            borderRight:
+                              idxCol < cols.length - 1
+                                ? `1px solid ${BRAND.borderStrong}`
+                                : 'none',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {dayCitas.map((c) => {
+                            const startDt = new Date(c.fechaHoraInicio);
+                            const startMins =
+                              startDt.getHours() * 60 +
+                              startDt.getMinutes() -
+                              horaInicio * 60;
+                            const topPx = 6 + startMins * pxPerMin;
+                            const heightPx = Math.max(
+                              20,
+                              (c.duracionMinutos || 15) * pxPerMin
+                            );
+                            const stUi = ESTADO_UI[c.estado] || {
+                              label: c.estado,
+                              dot: BRAND.muted,
+                            };
+
+                            return (
+                              <button
+                                key={c.id}
+                                type="button"
+                                onClick={(ev) => {
+                                  ev.stopPropagation();
+                                  setSel(c);
+                                }}
+                                style={{
+                                  position: 'absolute',
+                                  top: topPx + 'px',
+                                  left: '3px',
+                                  right: '3px',
+                                  height: heightPx + 'px',
+                                  padding: '3px 6px',
+                                  textAlign: 'left',
+                                  backgroundColor: pal.bg,
+                                  color: pal.text,
+                                  border: '1px solid ' + pal.border,
+                                  borderRadius: '3px',
+                                  fontSize: '11px',
+                                  lineHeight: 1.25,
+                                  overflow: 'hidden',
+                                  cursor: 'pointer',
+                                  zIndex: 2,
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    fontWeight: 600,
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                  }}
+                                >
+                                  {fmtHM(startDt)} · {c.paciente.nombre} {c.paciente.apellidos}
+                                </div>
+                                <div
+                                  style={{
+                                    fontSize: '10px',
+                                    opacity: 0.9,
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                  }}
+                                >
+                                  {c.motivo} · {stUi.label}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </main>
+
+        {sel && (
+          <aside
+            style={{
+              padding: '10px',
+              backgroundColor: BRAND.panelBg,
+              borderLeft: `1px solid ${BRAND.border}`,
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: '8px',
+              }}
+            >
+              <strong style={{ fontSize: '13px', color: BRAND.primary }}>Detalle de cita</strong>
+              <button
+                type="button"
+                onClick={() => setSel(null)}
+                style={{
+                  height: '24px',
+                  padding: '0 8px',
+                  fontSize: '11px',
+                  backgroundColor: BRAND.surface,
+                  color: BRAND.ink,
+                  border: `1px solid ${BRAND.borderStrong}`,
+                  borderRadius: '4px',
+                  cursor: 'pointer',
+                }}
+              >
+                Cerrar
+              </button>
+            </div>
+
+            <div style={{ marginBottom: '8px', fontSize: '12px' }}>
+              <div>
+                <strong>Paciente:</strong> {sel.paciente.nombre} {sel.paciente.apellidos}
+              </div>
+              <div>
+                <strong>Teléfono:</strong> {sel.paciente.telefonoMovil}
+              </div>
+              <div>
+                <strong>Motivo:</strong> {sel.motivo}
+              </div>
+              <div>
+                <strong>Duración:</strong> {sel.duracionMinutos} min
+              </div>
+              {sel.paciente.alergias && (
+                <div style={{ color: '#b91c1c', marginTop: '4px' }}>
+                  <strong>Alergias:</strong> {sel.paciente.alergias}
+                </div>
+              )}
+            </div>
+
+            <div style={{ marginTop: '10px' }}>
+              <div style={{ fontSize: '11px', fontWeight: 600, marginBottom: '4px' }}>
+                Cambiar estado:
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                {ESTADOS.map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => onStatus(sel.id, st)}
+                    style={{
+                      height: '24px',
+                      padding: '0 7px',
+                      fontSize: '10px',
+                      backgroundColor: sel.estado === st ? BRAND.primary : BRAND.surface,
+                      color: sel.estado === st ? '#ffffff' : BRAND.ink,
+                      border: `1px solid ${BRAND.borderStrong}`,
+                      borderRadius: '3px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {ESTADO_UI[st]?.label || st}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </aside>
+        )}
+      </div>
+
+      {modalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.45)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 50,
+            padding: '16px',
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: '420px',
+              backgroundColor: BRAND.surface,
+              borderRadius: '8px',
+              border: `1px solid ${BRAND.borderStrong}`,
+              padding: '16px',
+            }}
+          >
+            <h3 style={{ margin: '0 0 12px', fontSize: '15px', color: BRAND.primary }}>
+              Nueva cita
+            </h3>
+            <form
+              onSubmit={onCreate}
+              style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}
+            >
+              <label style={{ margin: 0 }}>
+                Paciente
+                <select value={pacId} onChange={(e) => setPacId(e.target.value)} required>
+                  {pacs.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label style={{ margin: 0 }}>
+                Profesional
+                <select value={docId} onChange={(e) => setDocId(e.target.value)}>
+                  <option value="">Sin asignar</option>
+                  {docs.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label style={{ margin: 0 }}>
+                Despacho / Sillón
+                <select value={silId} onChange={(e) => setSilId(e.target.value)}>
+                  <option value="">Sin asignar</option>
+                  {sils.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label style={{ margin: 0 }}>
+                Fecha y hora inicio
+                <input
+                  type="datetime-local"
+                  value={ini}
+                  onChange={(e) => setIni(e.target.value)}
+                  required
+                />
+              </label>
+
+              <label style={{ margin: 0 }}>
+                Duración (minutos)
+                <input
+                  type="number"
+                  min={5}
+                  step={5}
+                  value={dur}
+                  onChange={(e) => setDur(Number(e.target.value))}
+                  required
+                />
+              </label>
+
+              <label style={{ margin: 0 }}>
+                Motivo
+                <input
+                  type="text"
+                  value={mot}
+                  onChange={(e) => setMot(e.target.value)}
+                  placeholder="Ej. Revisión, Endodoncia..."
+                  required
+                />
+              </label>
+
+              <label
+                style={{
+                  display: 'flex',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  margin: 0,
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={tet}
+                  onChange={(e) => setTet(e.target.checked)}
+                />
+                <span>Revisión / retoque</span>
+              </label>
+
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'flex-end',
+                  gap: '8px',
+                  marginTop: '6px',
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  style={{
+                    backgroundColor: BRAND.panelBg,
+                    color: BRAND.ink,
+                    border: `1px solid ${BRAND.borderStrong}`,
+                  }}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={sav}
+                  style={{
+                    backgroundColor: BRAND.primary,
+                    color: '#ffffff',
+                    border: `1px solid ${BRAND.primaryDark}`,
+                  }}
+                >
+                  {sav ? 'Guardando...' : 'Guardar cita'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
