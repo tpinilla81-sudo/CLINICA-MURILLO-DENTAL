@@ -148,6 +148,15 @@ const inputStyle: React.CSSProperties = {
   width: '100%',
 };
 
+function clonarClinicasIniciales(): ClinicaItem[] {
+  return CLINICAS_INICIALES.map((c) => ({
+    ...c,
+    integrantes: c.integrantes.map((i) => ({ ...i })),
+    profesionales: c.profesionales.map((p) => ({ ...p })),
+    despachos: c.despachos.map((d) => ({ ...d })),
+  }));
+}
+
 export function ClinicasManager() {
   const [clinicas, setClinicas] = useState<ClinicaItem[]>([]);
   const [activaId, setActivaId] = useState<string>('');
@@ -222,8 +231,8 @@ export function ClinicasManager() {
       if (nextActiveId) {
         setActivaId(nextActiveId);
         localStorage.setItem(STORAGE_CLINICA_ACTIVA_KEY, nextActiveId);
-        window.dispatchEvent(new Event('murillo-clinica-changed'));
       }
+      window.dispatchEvent(new Event('murillo-clinica-changed'));
     } catch {}
   }
 
@@ -234,6 +243,14 @@ export function ClinicasManager() {
       window.dispatchEvent(new Event('murillo-sesion-changed'));
     } catch {}
     if (mensaje) setAviso(mensaje);
+  }
+
+  function restablecerClinicasPorDefecto() {
+    const base = clonarClinicasIniciales();
+    resetForm();
+    persistClinicas(base, base[0].id);
+    setAltaCuentaClinicaId(base[0].id);
+    setAviso('Clínicas restablecidas a los valores por defecto.');
   }
 
   function resetForm() {
@@ -319,7 +336,47 @@ export function ClinicasManager() {
   }
 
   function eliminarProfesional(id: string) {
+    const docEliminado = profesionales.find((p) => p.id === id);
     setProfesionales((prev) => prev.filter((p) => p.id !== id));
+
+    if (!docEliminado) return;
+    const nombreLower = docEliminado.nombre.trim().toLowerCase();
+    const sigueEnOtraClinica = clinicas.some(
+      (cl) =>
+        cl.id !== editId &&
+        cl.profesionales.some((p) => p.nombre.trim().toLowerCase() === nombreLower)
+    );
+
+    if (!sigueEnOtraClinica) {
+      const cuentasAQuitar = cuentas.filter(
+        (c) => c.rol === 'PROFESIONAL' && c.nombre.trim().toLowerCase() === nombreLower
+      );
+      if (cuentasAQuitar.length > 0) {
+        const idsQuitados = new Set(cuentasAQuitar.map((c) => c.id));
+        const nextCuentas = cuentas.filter((c) => !idsQuitados.has(c.id));
+        setCuentas(nextCuentas);
+        try {
+          localStorage.setItem(STORAGE_CUENTAS_KEY, JSON.stringify(nextCuentas));
+          const rawSes = localStorage.getItem(STORAGE_SESION_ACTIVA_KEY);
+          if (rawSes) {
+            const parsed = JSON.parse(rawSes);
+            if (idsQuitados.has(parsed.cuentaId)) {
+              const fallback = nextCuentas[0] || CUENTAS_INICIALES[0];
+              localStorage.setItem(
+                STORAGE_SESION_ACTIVA_KEY,
+                JSON.stringify({
+                  cuentaId: fallback.id,
+                  rol: fallback.rol,
+                  nombre: fallback.nombre,
+                  clinicaId: clinicas[0]?.id || '',
+                })
+              );
+            }
+          }
+          window.dispatchEvent(new Event('murillo-sesion-changed'));
+        } catch {}
+      }
+    }
   }
 
   function agregarIntegrante() {
@@ -408,6 +465,14 @@ export function ClinicasManager() {
     setActivaId(id);
     try {
       localStorage.setItem(STORAGE_CLINICA_ACTIVA_KEY, id);
+      const rawSes = localStorage.getItem(STORAGE_SESION_ACTIVA_KEY);
+      if (rawSes) {
+        const parsed = JSON.parse(rawSes);
+        localStorage.setItem(
+          STORAGE_SESION_ACTIVA_KEY,
+          JSON.stringify({ ...parsed, clinicaId: id })
+        );
+      }
       window.dispatchEvent(new Event('murillo-clinica-changed'));
     } catch {}
     const found = clinicas.find((c) => c.id === id);
@@ -616,39 +681,59 @@ export function ClinicasManager() {
           </p>
         </div>
 
-        {clinicaActiva && (
-          <div
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px' }}>
+          <button
+            type="button"
+            onClick={restablecerClinicasPorDefecto}
             style={{
-              backgroundColor: BRAND.softBg,
-              border: `1px solid ${BRAND.soft}`,
-              borderRadius: '8px',
-              padding: '10px 14px',
-              minWidth: '240px',
+              height: '32px',
+              padding: '0 12px',
+              fontSize: '11px',
+              fontWeight: 600,
+              backgroundColor: BRAND.panelBg,
+              color: BRAND.primaryDark,
+              border: `1px solid ${BRAND.borderStrong}`,
+              borderRadius: '6px',
+              cursor: 'pointer',
             }}
           >
-            <div style={{ fontSize: '10px', fontWeight: 600, color: BRAND.primary, textTransform: 'uppercase' }}>
-              Sede destacada
+            Restablecer clínicas por defecto
+          </button>
+
+          {clinicaActiva && (
+            <div
+              style={{
+                backgroundColor: BRAND.softBg,
+                border: `1px solid ${BRAND.soft}`,
+                borderRadius: '8px',
+                padding: '10px 14px',
+                minWidth: '240px',
+              }}
+            >
+              <div style={{ fontSize: '10px', fontWeight: 600, color: BRAND.primary, textTransform: 'uppercase' }}>
+                Sede destacada
+              </div>
+              <div style={{ fontSize: '13px', fontWeight: 600, color: BRAND.ink, marginTop: '2px' }}>
+                {clinicaActiva.nombre}
+              </div>
+              <div style={{ fontSize: '11px', color: BRAND.muted, marginTop: '2px' }}>
+                {clinicaActiva.telefono} · {clinicaActiva.direccion}
+              </div>
+              <div style={{ marginTop: '8px' }}>
+                <Link
+                  href="/"
+                  style={{
+                    fontSize: '11px',
+                    fontWeight: 600,
+                    color: BRAND.primaryDark,
+                  }}
+                >
+                  ← Volver a la pantalla de entrada
+                </Link>
+              </div>
             </div>
-            <div style={{ fontSize: '13px', fontWeight: 600, color: BRAND.ink, marginTop: '2px' }}>
-              {clinicaActiva.nombre}
-            </div>
-            <div style={{ fontSize: '11px', color: BRAND.muted, marginTop: '2px' }}>
-              {clinicaActiva.telefono} · {clinicaActiva.direccion}
-            </div>
-            <div style={{ marginTop: '8px' }}>
-              <Link
-                href="/"
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  color: BRAND.primaryDark,
-                }}
-              >
-                ← Volver a la pantalla de entrada
-              </Link>
-            </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {aviso && (
@@ -858,4 +943,663 @@ export function ClinicasManager() {
             <input
               type="text"
               value={altaCuentaNombre}
-              onChange={(e) =>
+              onChange={(e) => setAltaCuentaNombre(e.target.value)}
+              placeholder="Nombre del profesional *"
+              required
+              style={inputStyle}
+            />
+            <input
+              type="text"
+              value={altaCuentaCargo}
+              onChange={(e) => setAltaCuentaCargo(e.target.value)}
+              placeholder="Especialidad / puesto"
+              style={inputStyle}
+            />
+            <select
+              aria-label="Clínica del profesional"
+              value={altaCuentaClinicaId}
+              onChange={(e) => setAltaCuentaClinicaId(e.target.value)}
+              style={inputStyle}
+            >
+              {clinicas.map((cl) => (
+                <option key={cl.id} value={cl.id}>
+                  {cl.codigo} · {cl.nombre.replace('Clínica Dental Dr. Pablo Murillo — ', '')}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px' }}>
+              <span style={{ fontSize: '11px', fontWeight: 600, color: BRAND.muted }}>
+                Permisos del índice:
+              </span>
+              {SECCIONES_INDICE_PROFESIONAL.map((sec) => (
+                <label
+                  key={sec.id}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', cursor: 'pointer' }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={altaCuentaSecciones.includes(sec.id)}
+                    onChange={() =>
+                      setAltaCuentaSecciones((prev) =>
+                        prev.includes(sec.id)
+                          ? prev.filter((x) => x !== sec.id)
+                          : [...prev, sec.id]
+                      )
+                    }
+                    style={{ accentColor: BRAND.primary }}
+                  />
+                  <span>{sec.label}</span>
+                </label>
+              ))}
+            </div>
+
+            <button
+              type="submit"
+              style={{
+                height: '34px',
+                padding: '0 14px',
+                fontSize: '12px',
+                fontWeight: 600,
+                backgroundColor: BRAND.primary,
+                color: '#ffffff',
+                border: `1px solid ${BRAND.primaryDark}`,
+                borderRadius: '6px',
+                cursor: 'pointer',
+              }}
+            >
+              + Alta profesional y permisos
+            </button>
+          </div>
+        </form>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          {cuentasProfesionales.map((cta) => (
+            <div
+              key={cta.id}
+              style={{
+                padding: '10px 12px',
+                borderRadius: '6px',
+                backgroundColor: BRAND.panelBg,
+                border: `1px solid ${BRAND.border}`,
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: '12px', fontWeight: 600, color: BRAND.ink }}>
+                  {cta.nombre}
+                </div>
+                <div style={{ fontSize: '11px', color: BRAND.muted }}>
+                  {cta.especialidadOrCargo}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '16px' }}>
+                <div>
+                  <div style={{ fontSize: '10px', fontWeight: 600, color: BRAND.muted }}>
+                    Clínicas asignadas:
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '3px' }}>
+                    {clinicas.map((cl) => (
+                      <label
+                        key={cl.id}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', cursor: 'pointer' }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={cta.clinicasPermitidas.includes(cl.id)}
+                          onChange={() => toggleClinicaCuenta(cta.id, cl.id)}
+                          style={{ accentColor: BRAND.primary }}
+                        />
+                        <span>{cl.codigo}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div style={{ fontSize: '10px', fontWeight: 600, color: BRAND.muted }}>
+                    Espacios del índice:
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '3px' }}>
+                    {SECCIONES_INDICE_PROFESIONAL.map((sec) => (
+                      <label
+                        key={sec.id}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', cursor: 'pointer' }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={cta.seccionesPermitidas.includes(sec.id)}
+                          onChange={() => toggleSeccionCuenta(cta.id, sec.id)}
+                          style={{ accentColor: BRAND.primary }}
+                        />
+                        <span>{sec.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => eliminarCuentaProfesional(cta.id)}
+                  style={{
+                    height: '28px',
+                    padding: '0 10px',
+                    fontSize: '11px',
+                    fontWeight: 500,
+                    backgroundColor: '#fef2f2',
+                    color: '#991b1b',
+                    border: '1px solid #fecaca',
+                    borderRadius: '5px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Quitar cuenta
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <form
+        onSubmit={handleSubmit}
+        style={{
+          backgroundColor: BRAND.surface,
+          border: `1px solid ${BRAND.border}`,
+          borderRadius: '8px',
+          padding: '18px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '16px',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div>
+            <h2 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: BRAND.primary }}>
+              {editId ? 'Editar clínica y su equipo' : '+ Dar de alta nueva clínica'}
+            </h2>
+            <p style={{ margin: '2px 0 0', fontSize: '11px', color: BRAND.muted }}>
+              Completa o modifica los datos generales y añade/edita/elimina profesionales, integrantes y despachos.
+            </p>
+          </div>
+          {editId && (
+            <button
+              type="button"
+              onClick={resetForm}
+              style={{
+                height: '30px',
+                padding: '0 12px',
+                fontSize: '11px',
+                backgroundColor: BRAND.panelBg,
+                border: `1px solid ${BRAND.borderStrong}`,
+                borderRadius: '5px',
+                cursor: 'pointer',
+              }}
+            >
+              Cancelar edición
+            </button>
+          )}
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
+          <label style={{ fontSize: '12px', fontWeight: 500 }}>
+            Nombre de la clínica *
+            <input
+              type="text"
+              value={nombre}
+              onChange={(e) => setNombre(e.target.value)}
+              placeholder="Ej. Clínica Dental Dr. Murillo — Tudela"
+              required
+              style={{ ...inputStyle, marginTop: '4px' }}
+            />
+          </label>
+
+          <label style={{ fontSize: '12px', fontWeight: 500 }}>
+            Código / Referencia
+            <input
+              type="text"
+              value={codigo}
+              onChange={(e) => setCodigo(e.target.value)}
+              placeholder="Ej. NAV-TUD01"
+              style={{ ...inputStyle, marginTop: '4px' }}
+            />
+          </label>
+
+          <label style={{ fontSize: '12px', fontWeight: 500 }}>
+            Teléfono principal *
+            <input
+              type="text"
+              value={telefono}
+              onChange={(e) => setTelefono(e.target.value)}
+              placeholder="Ej. 948 000 000"
+              required
+              style={{ ...inputStyle, marginTop: '4px' }}
+            />
+          </label>
+
+          <label style={{ fontSize: '12px', fontWeight: 500 }}>
+            Teléfono urgencias / móvil
+            <input
+              type="text"
+              value={telefonoUrgencias}
+              onChange={(e) => setTelefonoUrgencias(e.target.value)}
+              placeholder="Ej. 600 000 000"
+              style={{ ...inputStyle, marginTop: '4px' }}
+            />
+          </label>
+
+          <label style={{ fontSize: '12px', fontWeight: 500 }}>
+            Dirección
+            <input
+              type="text"
+              value={direccion}
+              onChange={(e) => setDireccion(e.target.value)}
+              placeholder="Ej. Calle / Avenida y número"
+              style={{ ...inputStyle, marginTop: '4px' }}
+            />
+          </label>
+
+          <label style={{ fontSize: '12px', fontWeight: 500 }}>
+            Localidad y C.P.
+            <input
+              type="text"
+              value={ciudad}
+              onChange={(e) => setCiudad(e.target.value)}
+              placeholder="Ej. 31500 Tudela, Navarra"
+              style={{ ...inputStyle, marginTop: '4px' }}
+            />
+          </label>
+
+          <label style={{ fontSize: '12px', fontWeight: 500 }}>
+            Hora apertura
+            <input
+              type="number"
+              min={0}
+              max={22}
+              value={horaInicio}
+              onChange={(e) => setHoraInicio(Number(e.target.value))}
+              style={{ ...inputStyle, marginTop: '4px' }}
+            />
+          </label>
+
+          <label style={{ fontSize: '12px', fontWeight: 500 }}>
+            Hora cierre
+            <input
+              type="number"
+              min={1}
+              max={24}
+              value={horaFin}
+              onChange={(e) => setHoraFin(Number(e.target.value))}
+              style={{ ...inputStyle, marginTop: '4px' }}
+            />
+          </label>
+        </div>
+
+        <div
+          style={{
+            backgroundColor: BRAND.panelBg,
+            border: `1px solid ${BRAND.border}`,
+            borderRadius: '8px',
+            padding: '12px',
+          }}
+        >
+          <div style={{ fontSize: '12px', fontWeight: 600, color: BRAND.primary, marginBottom: '8px' }}>
+            Profesionales de la clínica ({profesionales.length})
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '10px' }}>
+            {profesionales.map((p) => (
+              <div
+                key={p.id}
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr 110px auto',
+                  gap: '8px',
+                  alignItems: 'center',
+                }}
+              >
+                <input
+                  type="text"
+                  value={p.nombre}
+                  onChange={(e) => actualizarProfesional(p.id, 'nombre', e.target.value)}
+                  placeholder="Nombre del profesional"
+                  style={inputStyle}
+                />
+                <input
+                  type="text"
+                  value={p.especialidad}
+                  onChange={(e) => actualizarProfesional(p.id, 'especialidad', e.target.value)}
+                  placeholder="Especialidad"
+                  style={inputStyle}
+                />
+                <select
+                  value={p.color}
+                  onChange={(e) => actualizarProfesional(p.id, 'color', e.target.value)}
+                  style={inputStyle}
+                >
+                  {COLOR_OPTIONS.map((col, idx) => (
+                    <option key={col} value={col}>
+                      Color {idx + 1}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => eliminarProfesional(p.id)}
+                  style={{
+                    height: '34px',
+                    padding: '0 10px',
+                    fontSize: '11px',
+                    backgroundColor: '#fef2f2',
+                    color: '#991b1b',
+                    border: '1px solid #fecaca',
+                    borderRadius: '6px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Quitar
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr 110px auto',
+              gap: '8px',
+              alignItems: 'center',
+              paddingTop: '8px',
+              borderTop: `1px dashed ${BRAND.borderStrong}`,
+            }}
+          >
+            <input
+              type="text"
+              value={nuevoDocNombre}
+              onChange={(e) => setNuevoDocNombre(e.target.value)}
+              placeholder="Nuevo profesional (ej. Dra. Laura)"
+              style={inputStyle}
+            />
+            <input
+              type="text"
+              value={nuevoDocEsp}
+              onChange={(e) => setNuevoDocEsp(e.target.value)}
+              placeholder="Especialidad (ej. Ortodoncia)"
+              style={inputStyle}
+            />
+            <select
+              value={nuevoDocColor}
+              onChange={(e) => setNuevoDocColor(e.target.value)}
+              style={inputStyle}
+            >
+              {COLOR_OPTIONS.map((col, idx) => (
+                <option key={col} value={col}>
+                  Color {idx + 1}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={agregarProfesional}
+              style={{
+                height: '34px',
+                padding: '0 12px',
+                fontSize: '11px',
+                fontWeight: 600,
+                backgroundColor: BRAND.softBg,
+                color: BRAND.primaryDark,
+                border: `1px solid ${BRAND.soft}`,
+                borderRadius: '6px',
+                cursor: 'pointer',
+              }}
+            >
+              + Añadir profesional
+            </button>
+          </div>
+        </div>
+
+        <div
+          style={{
+            backgroundColor: BRAND.panelBg,
+            border: `1px solid ${BRAND.border}`,
+            borderRadius: '8px',
+            padding: '12px',
+          }}
+        >
+          <div style={{ fontSize: '12px', fontWeight: 600, color: BRAND.primary, marginBottom: '8px' }}>
+            Integrantes y equipo de recepción/clínica ({integrantes.length})
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '10px' }}>
+            {integrantes.map((i) => (
+              <div
+                key={i.id}
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr 150px auto',
+                  gap: '8px',
+                  alignItems: 'center',
+                }}
+              >
+                <input
+                  type="text"
+                  value={i.nombre}
+                  onChange={(e) => actualizarIntegrante(i.id, 'nombre', e.target.value)}
+                  placeholder="Nombre"
+                  style={inputStyle}
+                />
+                <input
+                  type="text"
+                  value={i.rol}
+                  onChange={(e) => actualizarIntegrante(i.id, 'rol', e.target.value)}
+                  placeholder="Puesto / rol"
+                  style={inputStyle}
+                />
+                <input
+                  type="text"
+                  value={i.telefono || ''}
+                  onChange={(e) => actualizarIntegrante(i.id, 'telefono', e.target.value)}
+                  placeholder="Teléfono (opcional)"
+                  style={inputStyle}
+                />
+                <button
+                  type="button"
+                  onClick={() => eliminarIntegrante(i.id)}
+                  style={{
+                    height: '34px',
+                    padding: '0 10px',
+                    fontSize: '11px',
+                    backgroundColor: '#fef2f2',
+                    color: '#991b1b',
+                    border: '1px solid #fecaca',
+                    borderRadius: '6px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Quitar
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr 150px auto',
+              gap: '8px',
+              alignItems: 'center',
+              paddingTop: '8px',
+              borderTop: `1px dashed ${BRAND.borderStrong}`,
+            }}
+          >
+            <input
+              type="text"
+              value={nuevoIntNombre}
+              onChange={(e) => setNuevoIntNombre(e.target.value)}
+              placeholder="Nuevo integrante (ej. Marta)"
+              style={inputStyle}
+            />
+            <input
+              type="text"
+              value={nuevoIntRol}
+              onChange={(e) => setNuevoIntRol(e.target.value)}
+              placeholder="Rol (ej. Recepción, Higienista)"
+              style={inputStyle}
+            />
+            <input
+              type="text"
+              value={nuevoIntTel}
+              onChange={(e) => setNuevoIntTel(e.target.value)}
+              placeholder="Teléfono (opcional)"
+              style={inputStyle}
+            />
+            <button
+              type="button"
+              onClick={agregarIntegrante}
+              style={{
+                height: '34px',
+                padding: '0 12px',
+                fontSize: '11px',
+                fontWeight: 600,
+                backgroundColor: BRAND.softBg,
+                color: BRAND.primaryDark,
+                border: `1px solid ${BRAND.soft}`,
+                borderRadius: '6px',
+                cursor: 'pointer',
+              }}
+            >
+              + Añadir integrante
+            </button>
+          </div>
+        </div>
+
+        <div
+          style={{
+            backgroundColor: BRAND.panelBg,
+            border: `1px solid ${BRAND.border}`,
+            borderRadius: '8px',
+            padding: '12px',
+          }}
+        >
+          <div style={{ fontSize: '12px', fontWeight: 600, color: BRAND.primary, marginBottom: '8px' }}>
+            Despachos y gabinetes ({despachos.length})
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '10px' }}>
+            {despachos.map((d) => (
+              <div
+                key={d.id}
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr auto',
+                  gap: '8px',
+                  alignItems: 'center',
+                }}
+              >
+                <input
+                  type="text"
+                  value={d.nombre}
+                  onChange={(e) => actualizarDespacho(d.id, 'nombre', e.target.value)}
+                  placeholder="Nombre del despacho"
+                  style={inputStyle}
+                />
+                <input
+                  type="text"
+                  value={d.tipo}
+                  onChange={(e) => actualizarDespacho(d.id, 'tipo', e.target.value)}
+                  placeholder="Tipo / equipamiento"
+                  style={inputStyle}
+                />
+                <button
+                  type="button"
+                  onClick={() => eliminarDespacho(d.id)}
+                  style={{
+                    height: '34px',
+                    padding: '0 10px',
+                    fontSize: '11px',
+                    backgroundColor: '#fef2f2',
+                    color: '#991b1b',
+                    border: '1px solid #fecaca',
+                    borderRadius: '6px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Quitar
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr auto',
+              gap: '8px',
+              alignItems: 'center',
+              paddingTop: '8px',
+              borderTop: `1px dashed ${BRAND.borderStrong}`,
+            }}
+          >
+            <input
+              type="text"
+              value={nuevoGabNombre}
+              onChange={(e) => setNuevoGabNombre(e.target.value)}
+              placeholder="Nuevo despacho (ej. Gabinete 3)"
+              style={inputStyle}
+            />
+            <input
+              type="text"
+              value={nuevoGabTipo}
+              onChange={(e) => setNuevoGabTipo(e.target.value)}
+              placeholder="Tipo (ej. Cirugía / Escáner 3D)"
+              style={inputStyle}
+            />
+            <button
+              type="button"
+              onClick={agregarDespacho}
+              style={{
+                height: '34px',
+                padding: '0 12px',
+                fontSize: '11px',
+                fontWeight: 600,
+                backgroundColor: BRAND.softBg,
+                color: BRAND.primaryDark,
+                border: `1px solid ${BRAND.soft}`,
+                borderRadius: '6px',
+                cursor: 'pointer',
+              }}
+            >
+              + Añadir despacho
+            </button>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
+          <button
+            type="submit"
+            style={{
+              height: '36px',
+              padding: '0 18px',
+              fontSize: '12px',
+              fontWeight: 600,
+              backgroundColor: BRAND.primary,
+              color: '#ffffff',
+              border: `1px solid ${BRAND.primaryDark}`,
+              borderRadius: '6px',
+              cursor: 'pointer',
+            }}
+          >
+            {editId ? 'Guardar cambios de clínica' : 'Guardar y activar clínica'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
