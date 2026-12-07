@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { STORAGE_SESION_ACTIVA_KEY } from '@/components/LoginPortal';
+import { limpiarDatosSensiblesSesionLocal } from '@/lib/seguridadAlmacenamiento';
 
 interface GestorSesionInactividadProps {
   minutosInactividad?: number;
@@ -45,14 +46,12 @@ export function GestorSesionInactividad({
       }
 
       try {
-        localStorage.removeItem(STORAGE_SESION_ACTIVA_KEY);
+        limpiarDatosSensiblesSesionLocal();
         if (motivo === 'inactividad') {
           sessionStorage.setItem(
             'murillo_motivo_salida',
             `Sesión cerrada automáticamente tras ${minutosInactividad} min de inactividad.`
           );
-        } else {
-          sessionStorage.removeItem('murillo_motivo_salida');
         }
         window.dispatchEvent(new Event('murillo-sesion-changed'));
       } catch {}
