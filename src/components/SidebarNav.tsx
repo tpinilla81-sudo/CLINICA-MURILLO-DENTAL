@@ -11,6 +11,7 @@ import {
 } from './ClinicasManager';
 
 const NAV_ITEMS = [
+  { href: '/acceso', label: 'Entrada', tag: 'Login libre' },
   { href: '/clinicas', label: 'Clínicas', tag: 'Sedes' },
   { href: '/', label: 'Inicio', tag: 'Panel' },
   { href: '/agenda', label: 'Agenda', tag: 'Citas' },
