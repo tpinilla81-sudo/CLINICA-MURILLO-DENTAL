@@ -49,9 +49,16 @@ export default function PaginaPrincipalLogin() {
   const [cuentaId, setCuentaId] = useState<string>(CUENTAS_INICIALES[0].id);
   const [password, setPassword] = useState<string>('');
   const [errorPass, setErrorPass] = useState<string | null>(null);
+  const [motivoSalida, setMotivoSalida] = useState<string | null>(null);
 
   useEffect(() => {
     try {
+      const avisoInactividad = sessionStorage.getItem('murillo_motivo_salida');
+      if (avisoInactividad) {
+        setMotivoSalida(avisoInactividad);
+        sessionStorage.removeItem('murillo_motivo_salida');
+      }
+
       const rawCli = localStorage.getItem(STORAGE_CLINICAS_KEY);
       const listCli: ClinicaItem[] = rawCli ? JSON.parse(rawCli) : CLINICAS_INICIALES;
       const validCli = Array.isArray(listCli) && listCli.length ? listCli : CLINICAS_INICIALES;
@@ -91,6 +98,7 @@ export default function PaginaPrincipalLogin() {
   function handleEntrar(e: React.FormEvent) {
     e.preventDefault();
     setErrorPass(null);
+    setMotivoSalida(null);
 
     if (!cuentaActual) return;
 
@@ -250,6 +258,22 @@ export default function PaginaPrincipalLogin() {
             Iniciar sesión
           </h1>
         </div>
+
+        {motivoSalida && (
+          <div
+            style={{
+              backgroundColor: '#fffbeb',
+              border: '1px solid #fde68a',
+              color: '#92400e',
+              borderRadius: '6px',
+              padding: '9px 12px',
+              fontSize: '12px',
+              fontWeight: 500,
+            }}
+          >
+            {motivoSalida}
+          </div>
+        )}
 
         <label style={{ fontSize: '12px', fontWeight: 500, color: BRAND.ink }}>
           Usuario o profesional
