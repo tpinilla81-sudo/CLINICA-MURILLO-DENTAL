@@ -30,11 +30,6 @@ const TODAS_LAS_SECCIONES: SeccionApp[] = [
   'clinicas',
 ];
 
-/**
- * Sustituye esta función por tu consulta real a la base de datos (Prisma, Drizzle, SQL, etc.).
- * Debe devolver el registro del usuario incluyendo su `passwordHash` ya guardado en BD
- * (nunca hashes generados en memoria al arrancar).
- */
 async function buscarUsuarioAuthPorIdEnDb(
   cuentaId: string
 ): Promise<UsuarioAuthDb | null> {
