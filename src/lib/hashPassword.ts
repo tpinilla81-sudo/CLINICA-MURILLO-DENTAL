@@ -8,7 +8,10 @@ export function hashearPassword(password: string): string {
   return `${salt}:${derivado}`;
 }
 
-export function verificarPasswordHash(password: string, hashAlmacenado: string): boolean {
+export function verificarPasswordHash(
+  password: string,
+  hashAlmacenado: string
+): boolean {
   if (!password || !hashAlmacenado || !hashAlmacenado.includes(':')) {
     return false;
   }
