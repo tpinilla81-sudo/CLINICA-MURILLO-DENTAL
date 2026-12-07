@@ -14,7 +14,9 @@ export interface CitaRegistro {
 }
 
 /**
- * Conecta estas funciones con tu base de datos real (Prisma, Drizzle, SQL, etc.).
+ * 1. Sustituye esta función por tu query real filtrada por clinicaId (y fecha si aplica).
+ * Ejemplo orientativo con ORM:
+ * return prisma.cita.findMany({ where: { clinicaId, ...(fechaIso ? { fecha: fechaIso } : {}) } });
  */
 async function consultarCitasPorClinica(
   clinicaId: string,
@@ -25,6 +27,10 @@ async function consultarCitasPorClinica(
   return [];
 }
 
+/**
+ * 2. Sustituye esta función por tu inserción real en BD dentro de `clinicaId` validada.
+ * Verifica también que `pacienteId` pertenezca a `clinicaId` antes de insertar.
+ */
 async function crearCitaEnClinica(
   clinicaId: string,
   autorId: string,
