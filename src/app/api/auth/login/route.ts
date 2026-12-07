@@ -1,23 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { crearTokenFirmado } from '@/lib/firmaSesion';
+import { hashearPassword, verificarPasswordHash } from '@/lib/hashPassword';
 
 const NOMBRE_COOKIE = 'murillo_session';
 
-interface CuentaDemo {
+interface CuentaServidor {
   id: string;
   nombre: string;
-  password: string;
+  passwordHash: string;
   rol: 'GESTOR' | 'PROFESIONAL';
   clinicasPermitidas: string[];
   seccionesPermitidas: string[];
 }
 
-// Sustituye esto por tu consulta a base de datos y hash de contraseña en producción
-const CUENTAS_SERVIDOR: CuentaDemo[] = [
+// En producción, lee estos hashes desde tu base de datos en lugar de generarlos en memoria
+const CUENTAS_SERVIDOR: CuentaServidor[] = [
   {
     id: 'gestor-1',
     nombre: 'Dirección / Gestor',
-    password: '1234',
+    passwordHash: hashearPassword('1234'),
     rol: 'GESTOR',
     clinicasPermitidas: [],
     seccionesPermitidas: ['agenda', 'pacientes', 'presupuestos', 'operativa', 'clinicas'],
@@ -25,7 +26,7 @@ const CUENTAS_SERVIDOR: CuentaDemo[] = [
   {
     id: 'prof-1',
     nombre: 'Dr. Pablo Murillo',
-    password: '1234',
+    passwordHash: hashearPassword('1234'),
     rol: 'PROFESIONAL',
     clinicasPermitidas: ['clinica-1'],
     seccionesPermitidas: ['agenda', 'pacientes'],
@@ -41,7 +42,11 @@ export async function POST(req: NextRequest) {
   }
 
   const cuenta = CUENTAS_SERVIDOR.find((c) => c.id === body.cuentaId);
-  if (!cuenta || cuenta.password !== (body.password || '')) {
+  const passwordValida = cuenta
+    ? verificarPasswordHash(body.password || '', cuenta.passwordHash)
+    : false;
+
+  if (!cuenta || !passwordValida) {
     return NextResponse.json(
       { ok: false, error: 'Credenciales incorrectas.' },
       { status: 401 }
