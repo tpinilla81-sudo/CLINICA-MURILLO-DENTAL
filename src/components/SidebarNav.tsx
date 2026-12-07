@@ -74,9 +74,14 @@ export function SidebarNav() {
         if (rawSes) {
           const parsed = JSON.parse(rawSes);
           const foundCuenta = validCta.find((c) => c.id === parsed.cuentaId) || validCta[0];
+          const rolReal: 'GESTOR' | 'PROFESIONAL' =
+            parsed.rol === 'GESTOR' || parsed.rol === 'PROFESIONAL'
+              ? parsed.rol
+              : foundCuenta.rol;
+
           currentSesion = {
             cuentaId: foundCuenta.id,
-            rol: foundCuenta.rol,
+            rol: rolReal,
             nombre: parsed.nombre || foundCuenta.nombre,
             clinicaId: parsed.clinicaId || validCli[0].id,
           };
@@ -87,10 +92,12 @@ export function SidebarNav() {
           localStorage.getItem(STORAGE_CLINICA_ACTIVA_KEY) || currentSesion.clinicaId;
         const cuentaActual =
           validCta.find((c) => c.id === currentSesion.cuentaId) || validCta[0];
-        const permitidas =
-          cuentaActual.rol === 'GESTOR'
-            ? validCli
-            : validCli.filter((cl) => cuentaActual.clinicasPermitidas.includes(cl.id));
+        const esGestorActual =
+          currentSesion.rol === 'GESTOR' || cuentaActual.rol === 'GESTOR';
+
+        const permitidas = esGestorActual
+          ? validCli
+          : validCli.filter((cl) => cuentaActual.clinicasPermitidas.includes(cl.id));
 
         const targetId =
           permitidas.find((cl) => cl.id === savedActive)?.id ||
@@ -117,7 +124,7 @@ export function SidebarNav() {
     [cuentas, sesion.cuentaId]
   );
 
-  const esGestor = cuentaActual?.rol === 'GESTOR';
+  const esGestor = sesion.rol === 'GESTOR' || cuentaActual?.rol === 'GESTOR';
 
   const clinicasPermitidas = useMemo(() => {
     if (!cuentaActual || esGestor) return clinicas;
