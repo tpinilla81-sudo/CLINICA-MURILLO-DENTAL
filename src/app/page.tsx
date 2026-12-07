@@ -260,12 +260,35 @@ export default function PaginaPrincipalUnica() {
           gap: '14px',
         }}
       >
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
+          }}
+        >
           <div>
-            <div style={{ fontSize: '10px', fontWeight: 600, letterSpacing: '2.2px', textTransform: 'uppercase', color: BRAND.primary }}>
+            <div
+              style={{
+                fontSize: '10px',
+                fontWeight: 600,
+                letterSpacing: '2.2px',
+                textTransform: 'uppercase',
+                color: BRAND.primary,
+              }}
+            >
               CLÍNICA DENTAL DR. PABLO MURILLO · ACCESO LIBRE
             </div>
-            <h1 style={{ margin: '4px 0 0', fontSize: '22px', fontWeight: 500, color: BRAND.ink }}>
+            <h1
+              style={{
+                margin: '4px 0 0',
+                fontSize: '22px',
+                fontWeight: 500,
+                color: BRAND.ink,
+              }}
+            >
               Entrada Principal y Acceso a Clínicas
             </h1>
             <p style={{ margin: '4px 0 0', fontSize: '12px', color: BRAND.muted }}>
@@ -293,7 +316,13 @@ export default function PaginaPrincipalUnica() {
           </button>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px' }}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+            gap: '12px',
+          }}
+        >
           <label style={{ fontSize: '12px', fontWeight: 500 }}>
             Quién entra (login libre)
             <select
@@ -349,7 +378,13 @@ export default function PaginaPrincipalUnica() {
         </div>
 
         {/* Accesos permitidos del usuario seleccionado */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '10px' }}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
+            gap: '10px',
+          }}
+        >
           {seccionesPermitidas.map((sec) => (
             <button
               key={sec.id}
@@ -394,7 +429,13 @@ export default function PaginaPrincipalUnica() {
       {/* Bloque 2: Si es GESTOR, aquí mismo da de alta clínicas, profesionales y permisos */}
       {cuentaActual?.rol === 'GESTOR' && (
         <section style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '14px' }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+              gap: '14px',
+            }}
+          >
             <form
               onSubmit={altaClinica}
               style={{
@@ -498,7 +539,16 @@ export default function PaginaPrincipalUnica() {
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                   {clinicas.map((cl) => (
-                    <label key={cl.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', cursor: 'pointer' }}>
+                    <label
+                      key={cl.id}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        fontSize: '11px',
+                        cursor: 'pointer',
+                      }}
+                    >
                       <input
                         type="checkbox"
                         checked={profClinicas.includes(cl.id)}
@@ -521,7 +571,16 @@ export default function PaginaPrincipalUnica() {
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                   {SECCIONES.map((s) => (
-                    <label key={s.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', cursor: 'pointer' }}>
+                    <label
+                      key={s.id}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        fontSize: '11px',
+                        cursor: 'pointer',
+                      }}
+                    >
                       <input
                         type="checkbox"
                         checked={profSecciones.includes(s.id)}
@@ -600,7 +659,16 @@ export default function PaginaPrincipalUnica() {
                         <div style={{ fontSize: '10px', fontWeight: 600, color: BRAND.muted }}>Clínicas:</div>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '2px' }}>
                           {clinicas.map((cl) => (
-                            <label key={cl.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '11px', cursor: 'pointer' }}>
+                            <label
+                              key={cl.id}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '3px',
+                                fontSize: '11px',
+                                cursor: 'pointer',
+                              }}
+                            >
                               <input
                                 type="checkbox"
                                 checked={c.clinicasPermitidas.includes(cl.id)}
@@ -617,7 +685,16 @@ export default function PaginaPrincipalUnica() {
                         <div style={{ fontSize: '10px', fontWeight: 600, color: BRAND.muted }}>Índice:</div>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '2px' }}>
                           {SECCIONES.map((s) => (
-                            <label key={s.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '11px', cursor: 'pointer' }}>
+                            <label
+                              key={s.id}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '3px',
+                                fontSize: '11px',
+                                cursor: 'pointer',
+                              }}
+                            >
                               <input
                                 type="checkbox"
                                 checked={c.seccionesPermitidas.includes(s.id)}
