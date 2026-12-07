@@ -1,0 +1,216 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AppointmentStatus {
+  SCHEDULED    // Programada
+  CONFIRMED    // Confirmada
+  IN_CABINET   // En gabinete
+  COMPLETED    // Realizada
+  CANCELLED    // Cancelada
+  NO_SHOW      // No asistió
+}
+
+enum BudgetStatus {
+  DRAFT        // Borrador
+  SENT         // Entregado
+  ACCEPTED     // Aceptado
+  REJECTED     // Rechazado
+}
+
+enum PaymentStatus {
+  PENDING      // Pendiente
+  PARTIAL      // Pago parcial
+  PAID         // Pagada
+  CANCELLED    // Anulada
+}
+
+enum PaymentMethod {
+  CASH         // Efectivo
+  CARD         // Tarjeta
+  TRANSFER     // Transferencia
+  FINANCING    // Financiación
+  INSURANCE    // Seguro / Mutua
+}
+
+model StaffMember {
+  id           String        @id @default(cuid())
+  legacyOid    String?       @unique
+  firstName    String
+  lastName     String
+  email        String?
+  phone        String?
+  role         String        @default("DOCTOR")
+  isActive     Boolean       @default(true)
+  notes        String?
+  appointments Appointment[]
+  invoices     Invoice[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+}
+
+model Patient {
+  id             String          @id @default(cuid())
+  legacyOid      Int?            @unique
+  firstName      String
+  lastName       String
+  dni            String?         @unique
+  birthDate      DateTime?
+  phone          String?
+  email          String?
+  street         String?
+  city           String?
+  postalCode     String?
+  province       String?
+  insurance      String?
+  allergies      String?
+  complaints     String?
+  notes          String?
+  appointments   Appointment[]
+  missingTeeth   MissingTooth[]
+  procedureItems ProcedureItem[]
+  budgets        Budget[]
+  invoices       Invoice[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([lastName, firstName])
+  @@index([phone])
+}
+
+model Appointment {
+  id             String            @id @default(cuid())
+  legacyOid      Int?              @unique
+  patientId      String
+  patient        Patient           @relation(fields: [patientId], references: [id])
+  doctorId       String?
+  doctor         StaffMember?      @relation(fields: [doctorId], references: [id])
+  startAt        DateTime
+  durationMin    Int               @default(30)
+  allDay         Boolean           @default(false)
+  status         AppointmentStatus @default(SCHEDULED)
+  quickNote      String?
+  comment        String?
+  procedureItems ProcedureItem[]
+  invoices       Invoice[]
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@index([startAt])
+  @@index([patientId, startAt])
+  @@index([doctorId, startAt])
+}
+
+model MissingTooth {
+  id          String   @id @default(cuid())
+  legacyOid   Int?     @unique
+  patientId   String
+  patient     Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  toothNumber Int
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  @@unique([patientId, toothNumber])
+}
+
+model Procedure {
+  id             String          @id @default(cuid())
+  legacyOid      Int?            @unique
+  name           String
+  price          Decimal         @db.Decimal(10, 2)
+  durationMin    Int             @default(30)
+  categoryGroup  Int?
+  procedureType  Int?
+  isActive       Boolean         @default(true)
+  procedureItems ProcedureItem[]
+  budgetItems    BudgetItem[]
+  invoiceItems   InvoiceItem[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+}
+
+model ProcedureItem {
+  id            String       @id @default(cuid())
+  legacyOid     Int?         @unique
+  patientId     String
+  patient       Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  appointmentId String?
+  appointment   Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  procedureId   String
+  procedure     Procedure    @relation(fields: [procedureId], references: [id])
+  toothNumber   Int?
+  notes         String?
+  createdAt     DateTime     @default(now())
+
+  @@index([patientId])
+}
+
+model Budget {
+  id         String       @id @default(cuid())
+  legacyOid  Int?         @unique
+  patientId  String
+  patient    Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  date       DateTime     @default(now())
+  status     BudgetStatus @default(DRAFT)
+  discount   Decimal      @default(0) @db.Decimal(10, 2)
+  total      Decimal      @default(0) @db.Decimal(10, 2)
+  grandTotal Decimal      @default(0) @db.Decimal(10, 2)
+  notes      String?
+  items      BudgetItem[]
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  @@index([patientId, date])
+}
+
+model BudgetItem {
+  id             String    @id @default(cuid())
+  legacyOid      Int?      @unique
+  budgetId       String
+  budget         Budget    @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  procedureId    String
+  procedure      Procedure @relation(fields: [procedureId], references: [id])
+  toothNumber    Int?
+  procedurePrice Decimal   @db.Decimal(10, 2)
+  discount       Decimal   @default(0) @db.Decimal(10, 2)
+  total          Decimal   @db.Decimal(10, 2)
+}
+
+model Invoice {
+  id            String        @id @default(cuid())
+  legacyOid     Int?          @unique
+  invoiceNumber String?       @unique
+  patientId     String
+  patient       Patient       @relation(fields: [patientId], references: [id])
+  appointmentId String?
+  appointment   Appointment?  @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  doctorId      String?
+  doctor        StaffMember?  @relation(fields: [doctorId], references: [id], onDelete: SetNull)
+  date          DateTime      @default(now())
+  paymentMethod PaymentMethod @default(CARD)
+  paymentStatus PaymentStatus @default(PENDING)
+  discount      Decimal       @default(0) @db.Decimal(10, 2)
+  total         Decimal       @default(0) @db.Decimal(10, 2)
+  grandTotal    Decimal       @default(0) @db.Decimal(10, 2)
+  items         InvoiceItem[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([patientId, date])
+}
+
+model InvoiceItem {
+  id             String    @id @default(cuid())
+  legacyOid      Int?      @unique
+  invoiceId      String
+  invoice        Invoice   @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  procedureId    String
+  procedure      Procedure @relation(fields: [procedureId], references: [id])
+  procedurePrice Decimal   @db.Decimal(10, 2)
+  discount       Decimal   @default(0) @db.Decimal(10, 2)
+  total          Decimal   @db.Decimal(10, 2)
+}
