@@ -51,6 +51,7 @@ export default function PaginaPrincipalLogin() {
   const [password, setPassword] = useState<string>('');
   const [errorPass, setErrorPass] = useState<string | null>(null);
   const [motivoSalida, setMotivoSalida] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState<boolean>(false);
 
   useEffect(() => {
     try {
@@ -96,70 +97,109 @@ export default function PaginaPrincipalLogin() {
     setErrorPass(null);
   }
 
-  function handleEntrar(e: React.FormEvent) {
+  async function handleEntrar(e: React.FormEvent) {
     e.preventDefault();
+    if (enviando) return;
+
     setErrorPass(null);
     setMotivoSalida(null);
 
     if (!cuentaActual) return;
 
-    const passRequerida = (cuentaActual.password || '').trim();
-    if (passRequerida && password !== passRequerida) {
-      registrarEventoAuditoria({
-        tipo: 'LOGIN_FALLIDO',
-        cuentaId: cuentaActual.id,
-        usuarioNombre: cuentaActual.nombre,
-        rol: cuentaActual.rol,
-        clinicaId: clinicasPermitidas[0]?.id || '',
-        ruta: '/',
-        detalle: `Intento de acceso fallido para ${cuentaActual.nombre}.`,
-      });
-      setErrorPass('Contraseña incorrecta para la cuenta seleccionada.');
-      return;
-    }
-
-    let targetClinica = '';
+    setEnviando(true);
     try {
-      const savedActive = localStorage.getItem(STORAGE_CLINICA_ACTIVA_KEY);
-      if (savedActive && clinicasPermitidas.some((cl) => cl.id === savedActive)) {
-        targetClinica = savedActive;
-      } else {
-        targetClinica = clinicasPermitidas[0]?.id || clinicas[0]?.id || '';
-      }
-
-      localStorage.setItem(
-        STORAGE_SESION_ACTIVA_KEY,
-        JSON.stringify({
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
           cuentaId: cuentaActual.id,
+          password,
+        }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok || !data.ok) {
+        registrarEventoAuditoria({
+          tipo: 'LOGIN_FALLIDO',
+          cuentaId: cuentaActual.id,
+          usuarioNombre: cuentaActual.nombre,
           rol: cuentaActual.rol,
-          nombre: cuentaActual.nombre,
-          clinicaId: targetClinica,
-        })
-      );
-      if (targetClinica) {
-        localStorage.setItem(STORAGE_CLINICA_ACTIVA_KEY, targetClinica);
+          clinicaId: clinicasPermitidas[0]?.id || '',
+          ruta: '/',
+          detalle: `Intento de acceso fallido para ${cuentaActual.nombre}.`,
+        });
+        setErrorPass(data.error || 'Contraseña incorrecta para la cuenta seleccionada.');
+        return;
       }
-      window.dispatchEvent(new Event('murillo-clinica-changed'));
-      window.dispatchEvent(new Event('murillo-sesion-changed'));
-    } catch {}
 
-    registrarEventoAuditoria({
-      tipo: 'LOGIN_EXITOSO',
-      cuentaId: cuentaActual.id,
-      usuarioNombre: cuentaActual.nombre,
-      rol: cuentaActual.rol,
-      clinicaId: targetClinica,
-      ruta: '/',
-      detalle: `Inicio de sesión correcto (${cuentaActual.rol}) en clínica ${targetClinica || 'sin asignar'}.`,
-    });
+      const usuarioValidado = data.usuario as {
+        id: string;
+        nombre: string;
+        rol: 'GESTOR' | 'PROFESIONAL';
+        clinicasPermitidas?: string[];
+        seccionesPermitidas?: string[];
+      };
 
-    if (cuentaActual.rol === 'GESTOR') {
-      router.push('/clinicas');
-      return;
+      const sedesServidor = usuarioValidado.clinicasPermitidas ?? cuentaActual.clinicasPermitidas;
+      const sedesDisponibles =
+        usuarioValidado.rol === 'GESTOR'
+          ? clinicas
+          : clinicas.filter((cl) => sedesServidor.includes(cl.id));
+
+      let targetClinica = '';
+      try {
+        const savedActive = localStorage.getItem(STORAGE_CLINICA_ACTIVA_KEY);
+        if (savedActive && sedesDisponibles.some((cl) => cl.id === savedActive)) {
+          targetClinica = savedActive;
+        } else {
+          targetClinica = sedesDisponibles[0]?.id || clinicas[0]?.id || '';
+        }
+
+        localStorage.setItem(
+          STORAGE_SESION_ACTIVA_KEY,
+          JSON.stringify({
+            cuentaId: usuarioValidado.id,
+            rol: usuarioValidado.rol,
+            nombre: usuarioValidado.nombre,
+            clinicaId: targetClinica,
+          })
+        );
+        if (targetClinica) {
+          localStorage.setItem(STORAGE_CLINICA_ACTIVA_KEY, targetClinica);
+        }
+        window.dispatchEvent(new Event('murillo-clinica-changed'));
+        window.dispatchEvent(new Event('murillo-sesion-changed'));
+      } catch {}
+
+      registrarEventoAuditoria({
+        tipo: 'LOGIN_EXITOSO',
+        cuentaId: usuarioValidado.id,
+        usuarioNombre: usuarioValidado.nombre,
+        rol: usuarioValidado.rol,
+        clinicaId: targetClinica,
+        ruta: '/',
+        detalle: `Inicio de sesión correcto (${usuarioValidado.rol}) en clínica ${
+          targetClinica || 'sin asignar'
+        }.`,
+      });
+
+      if (usuarioValidado.rol === 'GESTOR') {
+        router.push('/clinicas');
+        return;
+      }
+
+      const secciones =
+        usuarioValidado.seccionesPermitidas && usuarioValidado.seccionesPermitidas.length > 0
+          ? usuarioValidado.seccionesPermitidas
+          : cuentaActual.seccionesPermitidas;
+      const primeraSeccion = secciones[0] || 'agenda';
+      router.push(`/${primeraSeccion}`);
+    } catch {
+      setErrorPass('No se pudo contactar con el servidor para validar el acceso.');
+    } finally {
+      setEnviando(false);
     }
-
-    const primeraSeccion = cuentaActual.seccionesPermitidas[0] || 'agenda';
-    router.push(`/${primeraSeccion}`);
   }
 
   return (
@@ -298,6 +338,7 @@ export default function PaginaPrincipalLogin() {
           <select
             value={cuentaId}
             onChange={(e) => handleCuentaChange(e.target.value)}
+            disabled={enviando}
             style={{ ...inputStyle, marginTop: '5px' }}
           >
             {cuentas.map((c) => (
@@ -317,8 +358,9 @@ export default function PaginaPrincipalLogin() {
               setPassword(e.target.value);
               if (errorPass) setErrorPass(null);
             }}
-            placeholder="Introduce tu contraseña (si está configurada)"
+            placeholder="Introduce tu contraseña"
             autoComplete="current-password"
+            disabled={enviando}
             style={{
               ...inputStyle,
               marginTop: '5px',
@@ -362,6 +404,7 @@ export default function PaginaPrincipalLogin() {
 
         <button
           type="submit"
+          disabled={enviando}
           style={{
             width: '100%',
             height: '40px',
@@ -369,13 +412,13 @@ export default function PaginaPrincipalLogin() {
             fontSize: '13px',
             fontWeight: 600,
             color: '#ffffff',
-            backgroundColor: BRAND.primary,
-            border: `1px solid ${BRAND.primaryDark}`,
+            backgroundColor: enviando ? BRAND.muted : BRAND.primary,
+            border: `1px solid ${enviando ? BRAND.muted : BRAND.primaryDark}`,
             borderRadius: '6px',
-            cursor: 'pointer',
+            cursor: enviando ? 'not-allowed' : 'pointer',
           }}
         >
-          Entrar
+          {enviando ? 'Validando...' : 'Entrar'}
         </button>
       </form>
     </div>
