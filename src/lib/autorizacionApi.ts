@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { verificarTokenFirmado } from '@/lib/firmaSesion';
 
 export type RolUsuario = 'GESTOR' | 'PROFESIONAL';
 export type SeccionApp =
@@ -42,47 +43,36 @@ const TODAS_LAS_SECCIONES: SeccionApp[] = [
   'clinicas',
 ];
 
-/**
- * Sustituye o conecta esta función con tu verificación real en servidor
- * (firma HMAC/JWT, sesión en base de datos o proveedor de autenticación).
- * Nunca confíes en datos enviados sin firmar desde el cliente.
- */
 export async function leerSesionServidor(
   req: NextRequest
 ): Promise<SesionServidor | null> {
   const token = req.cookies.get(NOMBRE_COOKIE_SESION)?.value;
   if (!token) return null;
 
-  try {
-    // Ejemplo de payload decodificado tras validar firma en servidor:
-    const raw = Buffer.from(token, 'base64url').toString('utf8');
-    const data = JSON.parse(raw) as Partial<SesionServidor> & {
-      exp?: number;
-    };
+  const data = verificarTokenFirmado<
+    Partial<SesionServidor> & { exp?: number }
+  >(token);
 
-    if (!data.usuarioId || !data.rol) return null;
-    if (typeof data.exp === 'number' && Date.now() > data.exp) return null;
+  if (!data || !data.usuarioId || !data.rol) return null;
+  if (typeof data.exp === 'number' && Date.now() > data.exp) return null;
 
-    const rol: RolUsuario = data.rol === 'GESTOR' ? 'GESTOR' : 'PROFESIONAL';
-    const seccionesPermitidas: SeccionApp[] =
-      rol === 'GESTOR'
-        ? TODAS_LAS_SECCIONES
-        : Array.isArray(data.seccionesPermitidas)
-          ? data.seccionesPermitidas
-          : [];
+  const rol: RolUsuario = data.rol === 'GESTOR' ? 'GESTOR' : 'PROFESIONAL';
+  const seccionesPermitidas: SeccionApp[] =
+    rol === 'GESTOR'
+      ? TODAS_LAS_SECCIONES
+      : Array.isArray(data.seccionesPermitidas)
+        ? data.seccionesPermitidas
+        : [];
 
-    return {
-      usuarioId: data.usuarioId,
-      nombre: data.nombre || 'Usuario',
-      rol,
-      clinicasPermitidas: Array.isArray(data.clinicasPermitidas)
-        ? data.clinicasPermitidas
-        : [],
-      seccionesPermitidas,
-    };
-  } catch {
-    return null;
-  }
+  return {
+    usuarioId: data.usuarioId,
+    nombre: data.nombre || 'Usuario',
+    rol,
+    clinicasPermitidas: Array.isArray(data.clinicasPermitidas)
+      ? data.clinicasPermitidas
+      : [],
+    seccionesPermitidas,
+  };
 }
 
 export async function autorizarPeticionApi(
