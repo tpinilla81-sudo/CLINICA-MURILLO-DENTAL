@@ -142,7 +142,136 @@ const inputStyle: React.CSSProperties = {
   fontSize: '12px',
   color: BRAND.ink,
   backgroundColor: BRAND.surface,
-  border: `1px solid ${BRAND.borderStrong}`, borderRadius: '6px', width: '100\%', };  export function ClinicasManager() { const [clinicas, setClinicas] = useState<ClinicaItem[]>([]); const [activaId, setActivaId] = useState<string>(''); const [editId, setEditId] = useState<string \vert{} null>(null); const [aviso, setAviso] = useState<string \vert{} null>(null);  const [nombre, setNombre] = useState(''); const [codigo, setCodigo] = useState(''); const [direccion, setDireccion] = useState(''); const [ciudad, setCiudad] = useState(''); const [telefono, setTelefono] = useState(''); const [telefonoUrgencias, setTelefonoUrgencias] = useState(''); const [horaInicio, setHoraInicio] = useState(9); const [horaFin, setHoraFin] = useState(20);  // Listas editables de la clínica en formulario const [profesionales, setProfesionales] = useState<ProfesionalClinica[]>([]); const [integrantes, setIntegrantes] = useState<IntegranteClinica[]>([]); const [despachos, setDespachos] = useState<DespachoClinica[]>([]);  // Campos para añadir nuevo profesional dentro de la clínica const [nuevoDocNombre, setNuevoDocNombre] = useState(''); const [nuevoDocEsp, setNuevoDocEsp] = useState(''); const [nuevoDocColor, setNuevoDocColor] = useState('#0e848d');  // Campos para añadir nuevo integrante const [nuevoIntNombre, setNuevoIntNombre] = useState(''); const [nuevoIntRol, setNuevoIntRol] = useState(''); const [nuevoIntTel, setNuevoIntTel] = useState('');  // Campos para añadir nuevo despacho const [nuevoGabNombre, setNuevoGabNombre] = useState(''); const [nuevoGabTipo, setNuevoGabTipo] = useState('');  // Cuentas y permisos de acceso del gestor const [cuentas, setCuentas] = useState<CuentaAcceso[]>(CUENTAS_INICIALES); const [altaCuentaNombre, setAltaCuentaNombre] = useState(''); const [altaCuentaCargo, setAltaCuentaCargo] = useState(''); const [altaCuentaClinicaId, setAltaCuentaClinicaId] = useState<string>(CLINICAS_INICIALES[0].id); const [altaCuentaSecciones, setAltaCuentaSecciones] = useState<SeccionIndice[]>([ 'agenda', 'pacientes', ]);  useEffect(() => { try { const raw = localStorage.getItem(STORAGE_CLINICAS_KEY); const list: ClinicaItem[] = raw ? JSON.parse(raw) : CLINICAS_INICIALES; const validList = Array.isArray(list) && list.length ? list : CLINICAS_INICIALES; setClinicas(validList); if (!raw) { localStorage.setItem(STORAGE_CLINICAS_KEY, JSON.stringify(validList)); } const savedActive = localStorage.getItem(STORAGE_CLINICA_ACTIVA_KEY); const initialActive = savedActive && validList.some((c) => c.id === savedActive) ? savedActive : validList[0].id; setActivaId(initialActive); setAltaCuentaClinicaId(initialActive); localStorage.setItem(STORAGE_CLINICA_ACTIVA_KEY, initialActive);  const rawCuentas = localStorage.getItem(STORAGE_CUENTAS_KEY); const listCuentas: CuentaAcceso[] = rawCuentas ? JSON.parse(rawCuentas) : CUENTAS_INICIALES; if (Array.isArray(listCuentas) && listCuentas.length) { setCuentas(listCuentas); } } catch { setClinicas(CLINICAS_INICIALES); setActivaId(CLINICAS_INICIALES[0].id); } }, []);  function persistClinicas(nextList: ClinicaItem[], nextActiveId?: string) { setClinicas(nextList); try { localStorage.setItem(STORAGE_CLINICAS_KEY, JSON.stringify(nextList)); if (nextActiveId) { setActivaId(nextActiveId); localStorage.setItem(STORAGE_CLINICA_ACTIVA_KEY, nextActiveId); window.dispatchEvent(new Event('murillo-clinica-changed')); } } catch {} }  function persistCuentas(nextCuentas: CuentaAcceso[], mensaje?: string) { setCuentas(nextCuentas); try { localStorage.setItem(STORAGE_CUENTAS_KEY, JSON.stringify(nextCuentas)); window.dispatchEvent(new Event('murillo-sesion-changed')); } catch {} if (mensaje) setAviso(mensaje); }  function resetForm() { setEditId(null); setNombre(''); setCodigo(''); setDireccion(''); setCiudad(''); setTelefono(''); setTelefonoUrgencias(''); setHoraInicio(9); setHoraFin(20); setProfesionales([]); setIntegrantes([]); setDespachos([]); setNuevoDocNombre(''); setNuevoDocEsp(''); setNuevoDocColor('#0e848d'); setNuevoIntNombre(''); setNuevoIntRol(''); setNuevoIntTel(''); setNuevoGabNombre(''); setNuevoGabTipo(''); }  function cargarParaEditar(c: ClinicaItem) { setEditId(c.id); setNombre(c.nombre); setCodigo(c.codigo); setDireccion(c.direccion); setCiudad(c.ciudad); setTelefono(c.telefono); setTelefonoUrgencias(c.telefonoUrgencias \vert{}\vert{} ''); setHoraInicio(c.horaInicio); setHoraFin(c.horaFin); setProfesionales(c.profesionales.map((p) => ({ ...p }))); setIntegrantes(c.integrantes.map((i) => ({ ...i }))); setDespachos(c.despachos.map((d) => ({ ...d }))); setAviso(`Editando "${c.nombre}". Puedes modificar cualquier dato, profesional, integrante o despacho.`);
+  border: `1px solid ${BRAND.borderStrong}`,
+  borderRadius: '6px',
+  width: '100%',
+};
+
+export function ClinicasManager() {
+  const [clinicas, setClinicas] = useState<ClinicaItem[]>([]);
+  const [activaId, setActivaId] = useState<string>('');
+  const [editId, setEditId] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+
+  const [nombre, setNombre] = useState('');
+  const [codigo, setCodigo] = useState('');
+  const [direccion, setDireccion] = useState('');
+  const [ciudad, setCiudad] = useState('');
+  const [telefono, setTelefono] = useState('');
+  const [telefonoUrgencias, setTelefonoUrgencias] = useState('');
+  const [horaInicio, setHoraInicio] = useState(9);
+  const [horaFin, setHoraFin] = useState(20);
+
+  const [profesionales, setProfesionales] = useState<ProfesionalClinica[]>([]);
+  const [integrantes, setIntegrantes] = useState<IntegranteClinica[]>([]);
+  const [despachos, setDespachos] = useState<DespachoClinica[]>([]);
+
+  const [nuevoDocNombre, setNuevoDocNombre] = useState('');
+  const [nuevoDocEsp, setNuevoDocEsp] = useState('');
+  const [nuevoDocColor, setNuevoDocColor] = useState('#0e848d');
+
+  const [nuevoIntNombre, setNuevoIntNombre] = useState('');
+  const [nuevoIntRol, setNuevoIntRol] = useState('');
+  const [nuevoIntTel, setNuevoIntTel] = useState('');
+
+  const [nuevoGabNombre, setNuevoGabNombre] = useState('');
+  const [nuevoGabTipo, setNuevoGabTipo] = useState('');
+
+  const [cuentas, setCuentas] = useState<CuentaAcceso[]>(CUENTAS_INICIALES);
+  const [altaCuentaNombre, setAltaCuentaNombre] = useState('');
+  const [altaCuentaCargo, setAltaCuentaCargo] = useState('');
+  const [altaCuentaClinicaId, setAltaCuentaClinicaId] = useState<string>(CLINICAS_INICIALES[0].id);
+  const [altaCuentaSecciones, setAltaCuentaSecciones] = useState<SeccionIndice[]>([
+    'agenda',
+    'pacientes',
+  ]);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_CLINICAS_KEY);
+      const list: ClinicaItem[] = raw ? JSON.parse(raw) : CLINICAS_INICIALES;
+      const validList = Array.isArray(list) && list.length ? list : CLINICAS_INICIALES;
+      setClinicas(validList);
+      if (!raw) {
+        localStorage.setItem(STORAGE_CLINICAS_KEY, JSON.stringify(validList));
+      }
+      const savedActive = localStorage.getItem(STORAGE_CLINICA_ACTIVA_KEY);
+      const initialActive =
+        savedActive && validList.some((c) => c.id === savedActive)
+          ? savedActive
+          : validList[0].id;
+      setActivaId(initialActive);
+      setAltaCuentaClinicaId(initialActive);
+      localStorage.setItem(STORAGE_CLINICA_ACTIVA_KEY, initialActive);
+
+      const rawCuentas = localStorage.getItem(STORAGE_CUENTAS_KEY);
+      const listCuentas: CuentaAcceso[] = rawCuentas
+        ? JSON.parse(rawCuentas)
+        : CUENTAS_INICIALES;
+      if (Array.isArray(listCuentas) && listCuentas.length) {
+        setCuentas(listCuentas);
+      }
+    } catch {}
+  }, []);
+
+  function persistClinicas(nextList: ClinicaItem[], nextActiveId?: string) {
+    setClinicas(nextList);
+    try {
+      localStorage.setItem(STORAGE_CLINICAS_KEY, JSON.stringify(nextList));
+      if (nextActiveId) {
+        setActivaId(nextActiveId);
+        localStorage.setItem(STORAGE_CLINICA_ACTIVA_KEY, nextActiveId);
+        window.dispatchEvent(new Event('murillo-clinica-changed'));
+      }
+    } catch {}
+  }
+
+  function persistCuentas(nextCuentas: CuentaAcceso[], mensaje?: string) {
+    setCuentas(nextCuentas);
+    try {
+      localStorage.setItem(STORAGE_CUENTAS_KEY, JSON.stringify(nextCuentas));
+      window.dispatchEvent(new Event('murillo-sesion-changed'));
+    } catch {}
+    if (mensaje) setAviso(mensaje);
+  }
+
+  function resetForm() {
+    setEditId(null);
+    setNombre('');
+    setCodigo('');
+    setDireccion('');
+    setCiudad('');
+    setTelefono('');
+    setTelefonoUrgencias('');
+    setHoraInicio(9);
+    setHoraFin(20);
+    setProfesionales([]);
+    setIntegrantes([]);
+    setDespachos([]);
+    setNuevoDocNombre('');
+    setNuevoDocEsp('');
+    setNuevoDocColor('#0e848d');
+    setNuevoIntNombre('');
+    setNuevoIntRol('');
+    setNuevoIntTel('');
+    setNuevoGabNombre('');
+    setNuevoGabTipo('');
+  }
+
+  function cargarParaEditar(c: ClinicaItem) {
+    setEditId(c.id);
+    setNombre(c.nombre);
+    setCodigo(c.codigo);
+    setDireccion(c.direccion);
+    setCiudad(c.ciudad);
+    setTelefono(c.telefono);
+    setTelefonoUrgencias(c.telefonoUrgencias || '');
+    setHoraInicio(c.horaInicio);
+    setHoraFin(c.horaFin);
+    setProfesionales(c.profesionales.map((p) => ({ ...p })));
+    setIntegrantes(c.integrantes.map((i) => ({ ...i })));
+    setDespachos(c.despachos.map((d) => ({ ...d })));
+    setAviso(`Editando "${c.nombre}". Puedes modificar cualquier dato, profesional, integrante o despacho.`);
   }
 
   function agregarProfesional() {
@@ -153,9 +282,122 @@ const inputStyle: React.CSSProperties = {
     setProfesionales((prev) => [
       ...prev,
       {
-        id: `doc-${Date.now()}-${prev.length}`, nombre: nombreLimpio, especialidad: espLimpia, color: nuevoDocColor, }, ]);  const clinicaDestinoId = editId \vert{}\vert{} activaId \vert{}\vert{} clinicas[0]?.id \vert{}\vert{} ''; if (clinicaDestinoId) { const yaExiste = cuentas.some( (c) => c.rol === 'PROFESIONAL' && c.nombre.toLowerCase() === nombreLimpio.toLowerCase() ); if (!yaExiste) { const nuevaCuenta: CuentaAcceso = { id: `cuenta-${Date.now()}-${Math.floor(Math.random() * 1000)}`, nombre: nombreLimpio, rol: 'PROFESIONAL', especialidadOrCargo: espLimpia, clinicasPermitidas: [clinicaDestinoId], seccionesPermitidas: ['agenda', 'pacientes'], }; persistCuentas([...cuentas, nuevaCuenta]); } }  setNuevoDocNombre(''); setNuevoDocEsp(''); }  function actualizarProfesional(id: string, campo: keyof ProfesionalClinica, valor: string) { setProfesionales((prev) => prev.map((p) => (p.id === id ? { ...p, [campo]: valor } : p)) ); }  function eliminarProfesional(id: string) { setProfesionales((prev) => prev.filter((p) => p.id !== id)); }  function agregarIntegrante() { if (!nuevoIntNombre.trim()) return; setIntegrantes((prev) => [ ...prev, { id: `int-${Date.now()}-${prev.length}`, nombre: nuevoIntNombre.trim(), rol: nuevoIntRol.trim() \vert{}\vert{} 'Equipo de clínica', telefono: nuevoIntTel.trim() \vert{}\vert{} undefined, }, ]); setNuevoIntNombre(''); setNuevoIntRol(''); setNuevoIntTel(''); }  function actualizarIntegrante(id: string, campo: keyof IntegranteClinica, valor: string) { setIntegrantes((prev) => prev.map((i) => (i.id === id ? { ...i, [campo]: valor } : i)) ); }  function eliminarIntegrante(id: string) { setIntegrantes((prev) => prev.filter((i) => i.id !== id)); }  function agregarDespacho() { if (!nuevoGabNombre.trim()) return; setDespachos((prev) => [ ...prev, { id: `gab-${Date.now()}-${prev.length}`, nombre: nuevoGabNombre.trim(), tipo: nuevoGabTipo.trim() \vert{}\vert{} 'Gabinete dental', }, ]); setNuevoGabNombre(''); setNuevoGabTipo(''); }  function actualizarDespacho(id: string, campo: keyof DespachoClinica, valor: string) { setDespachos((prev) => prev.map((d) => (d.id === id ? { ...d, [campo]: valor } : d)) ); }  function eliminarDespacho(id: string) { setDespachos((prev) => prev.filter((d) => d.id !== id)); }  function handleSubmit(e: React.FormEvent) { e.preventDefault(); if (!nombre.trim() \vert{}\vert{} !telefono.trim()) return;  const item: ClinicaItem = { id: editId \vert{}\vert{} `clinica-${Date.now()}`,
+        id: `doc-${Date.now()}-${prev.length}`,
+        nombre: nombreLimpio,
+        especialidad: espLimpia,
+        color: nuevoDocColor,
+      },
+    ]);
+
+    const clinicaDestinoId = editId || activaId || clinicas[0]?.id || '';
+    if (clinicaDestinoId) {
+      const yaExiste = cuentas.some(
+        (c) => c.rol === 'PROFESIONAL' && c.nombre.toLowerCase() === nombreLimpio.toLowerCase()
+      );
+      if (!yaExiste) {
+        const nuevaCuenta: CuentaAcceso = {
+          id: `cuenta-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          nombre: nombreLimpio,
+          rol: 'PROFESIONAL',
+          especialidadOrCargo: espLimpia,
+          clinicasPermitidas: [clinicaDestinoId],
+          seccionesPermitidas: ['agenda', 'pacientes'],
+        };
+        persistCuentas([...cuentas, nuevaCuenta]);
+      }
+    }
+
+    setNuevoDocNombre('');
+    setNuevoDocEsp('');
+  }
+
+  function actualizarProfesional(id: string, campo: keyof ProfesionalClinica, valor: string) {
+    setProfesionales((prev) =>
+      prev.map((p) => (p.id === id ? { ...p, [campo]: valor } : p))
+    );
+  }
+
+  function eliminarProfesional(id: string) {
+    setProfesionales((prev) => prev.filter((p) => p.id !== id));
+  }
+
+  function agregarIntegrante() {
+    if (!nuevoIntNombre.trim()) return;
+    setIntegrantes((prev) => [
+      ...prev,
+      {
+        id: `int-${Date.now()}-${prev.length}`,
+        nombre: nuevoIntNombre.trim(),
+        rol: nuevoIntRol.trim() || 'Equipo de clínica',
+        telefono: nuevoIntTel.trim() || undefined,
+      },
+    ]);
+    setNuevoIntNombre('');
+    setNuevoIntRol('');
+    setNuevoIntTel('');
+  }
+
+  function actualizarIntegrante(id: string, campo: keyof IntegranteClinica, valor: string) {
+    setIntegrantes((prev) =>
+      prev.map((i) => (i.id === id ? { ...i, [campo]: valor } : i))
+    );
+  }
+
+  function eliminarIntegrante(id: string) {
+    setIntegrantes((prev) => prev.filter((i) => i.id !== id));
+  }
+
+  function agregarDespacho() {
+    if (!nuevoGabNombre.trim()) return;
+    setDespachos((prev) => [
+      ...prev,
+      {
+        id: `gab-${Date.now()}-${prev.length}`,
+        nombre: nuevoGabNombre.trim(),
+        tipo: nuevoGabTipo.trim() || 'Gabinete dental',
+      },
+    ]);
+    setNuevoGabNombre('');
+    setNuevoGabTipo('');
+  }
+
+  function actualizarDespacho(id: string, campo: keyof DespachoClinica, valor: string) {
+    setDespachos((prev) =>
+      prev.map((d) => (d.id === id ? { ...d, [campo]: valor } : d))
+    );
+  }
+
+  function eliminarDespacho(id: string) {
+    setDespachos((prev) => prev.filter((d) => d.id !== id));
+  }
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!nombre.trim() || !telefono.trim()) return;
+
+    const item: ClinicaItem = {
+      id: editId || `clinica-${Date.now()}`,
       nombre: nombre.trim(),
-      codigo: codigo.trim() || `CL-${clinicas.length + 1}`, direccion: direccion.trim(), ciudad: ciudad.trim(), telefono: telefono.trim(), telefonoUrgencias: telefonoUrgencias.trim() \vert{}\vert{} undefined, horaInicio, horaFin: Math.max(horaInicio + 1, horaFin), profesionales, integrantes, despachos, };  const nextList = editId ? clinicas.map((c) => (c.id === editId ? item : c)) : [...clinicas, item];  persistClinicas(nextList, item.id); setAviso( editId ? `Clínica "${item.nombre}" actualizada con todos sus profesionales, integrantes y despachos.`
+      codigo: codigo.trim() || `CL-${clinicas.length + 1}`,
+      direccion: direccion.trim(),
+      ciudad: ciudad.trim(),
+      telefono: telefono.trim(),
+      telefonoUrgencias: telefonoUrgencias.trim() || undefined,
+      horaInicio,
+      horaFin: Math.max(horaInicio + 1, horaFin),
+      profesionales,
+      integrantes,
+      despachos,
+    };
+
+    const nextList = editId
+      ? clinicas.map((c) => (c.id === editId ? item : c))
+      : [...clinicas, item];
+
+    persistClinicas(nextList, item.id);
+    setAviso(
+      editId
+        ? `Clínica "${item.nombre}" actualizada con todos sus profesionales, integrantes y despachos.`
         : `Clínica "${item.nombre}" creada y seleccionada como activa.`
     );
     resetForm();
@@ -196,7 +438,42 @@ const inputStyle: React.CSSProperties = {
       : ['agenda'];
 
     const nuevaCuenta: CuentaAcceso = {
-      id: `cuenta-${Date.now()}`, nombre: nombreLimpio, rol: 'PROFESIONAL', especialidadOrCargo: cargoLimpio, clinicasPermitidas: targetClinicaId ? [targetClinicaId] : [], seccionesPermitidas: seccionesLimpias, };  persistCuentas([...cuentas, nuevaCuenta]);  if (targetClinicaId) { const nextClinicas = clinicas.map((cl) => { if (cl.id !== targetClinicaId) return cl; const yaEsta = cl.profesionales.some( (p) => p.nombre.toLowerCase() === nombreLimpio.toLowerCase() ); if (yaEsta) return cl; return { ...cl, profesionales: [ ...cl.profesionales, { id: `doc-${Date.now()}-${cl.profesionales.length}`, nombre: nombreLimpio, especialidad: cargoLimpio, color: '#0e848d', }, ], }; }); persistClinicas(nextClinicas); }  setAltaCuentaNombre(''); setAltaCuentaCargo(''); setAviso(`Profesional "${nombreLimpio}" dado de alta y permisos del índice guardados.`);
+      id: `cuenta-${Date.now()}`,
+      nombre: nombreLimpio,
+      rol: 'PROFESIONAL',
+      especialidadOrCargo: cargoLimpio,
+      clinicasPermitidas: targetClinicaId ? [targetClinicaId] : [],
+      seccionesPermitidas: seccionesLimpias,
+    };
+
+    persistCuentas([...cuentas, nuevaCuenta]);
+
+    if (targetClinicaId) {
+      const nextClinicas = clinicas.map((cl) => {
+        if (cl.id !== targetClinicaId) return cl;
+        const yaEsta = cl.profesionales.some(
+          (p) => p.nombre.toLowerCase() === nombreLimpio.toLowerCase()
+        );
+        if (yaEsta) return cl;
+        return {
+          ...cl,
+          profesionales: [
+            ...cl.profesionales,
+            {
+              id: `doc-${Date.now()}-${cl.profesionales.length}`,
+              nombre: nombreLimpio,
+              especialidad: cargoLimpio,
+              color: '#0e848d',
+            },
+          ],
+        };
+      });
+      persistClinicas(nextClinicas);
+    }
+
+    setAltaCuentaNombre('');
+    setAltaCuentaCargo('');
+    setAviso(`Profesional "${nombreLimpio}" dado de alta y permisos del índice guardados.`);
   }
 
   function toggleSeccionCuenta(cuentaId: string, seccion: SeccionIndice) {
@@ -325,7 +602,6 @@ const inputStyle: React.CSSProperties = {
         </div>
       )}
 
-      {/* Listado de clínicas existentes */}
       <div
         style={{
           display: 'grid',
@@ -340,7 +616,43 @@ const inputStyle: React.CSSProperties = {
               key={c.id}
               style={{
                 backgroundColor: BRAND.surface,
-                border: `2px solid ${isActive ? BRAND.primary : BRAND.border}`, borderRadius: '8px', padding: '14px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '10px', }} > <div> <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}> <span style={{ fontSize: '10px', fontWeight: 600, padding: '2px 7px', borderRadius: '999px', backgroundColor: isActive ? BRAND.primary : BRAND.softBg, color: isActive ? '#ffffff' : BRAND.primaryDark, }} > {isActive ? 'SELECCIONADA' : c.codigo} </span> <span style={{ fontSize: '11px', color: BRAND.muted }}> Horario: {String(c.horaInicio).padStart(2, '0')}:00 – {String(c.horaFin).padStart(2, '0')}:00 </span> </div>  <h2 style={{ margin: '8px 0 4px', fontSize: '14px', fontWeight: 600, color: BRAND.ink }}> {c.nombre} </h2> <div style={{ fontSize: '12px', color: BRAND.muted }}> {c.direccion} · {c.ciudad} </div> <div style={{ fontSize: '12px', color: BRAND.ink, marginTop: '4px' }}> <strong>Tel:</strong> {c.telefono} {c.telefonoUrgencias ? ` · Urgencias: ${c.telefonoUrgencias}` : ''}
+                border: `2px solid ${isActive ? BRAND.primary : BRAND.border}`,
+                borderRadius: '8px',
+                padding: '14px',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                gap: '10px',
+              }}
+            >
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                  <span
+                    style={{
+                      fontSize: '10px',
+                      fontWeight: 600,
+                      padding: '2px 7px',
+                      borderRadius: '999px',
+                      backgroundColor: isActive ? BRAND.primary : BRAND.softBg,
+                      color: isActive ? '#ffffff' : BRAND.primaryDark,
+                    }}
+                  >
+                    {isActive ? 'SELECCIONADA' : c.codigo}
+                  </span>
+                  <span style={{ fontSize: '11px', color: BRAND.muted }}>
+                    Horario: {String(c.horaInicio).padStart(2, '0')}:00 – {String(c.horaFin).padStart(2, '0')}:00
+                  </span>
+                </div>
+
+                <h2 style={{ margin: '8px 0 4px', fontSize: '14px', fontWeight: 600, color: BRAND.ink }}>
+                  {c.nombre}
+                </h2>
+                <div style={{ fontSize: '12px', color: BRAND.muted }}>
+                  {c.direccion} · {c.ciudad}
+                </div>
+                <div style={{ fontSize: '12px', color: BRAND.ink, marginTop: '4px' }}>
+                  <strong>Tel:</strong> {c.telefono}
+                  {c.telefonoUrgencias ? ` · Urgencias: ${c.telefonoUrgencias}` : ''}
                 </div>
 
                 <div style={{ marginTop: '10px', fontSize: '11px', color: BRAND.ink }}>
@@ -417,7 +729,6 @@ const inputStyle: React.CSSProperties = {
         })}
       </div>
 
-      {/* Bloque del Gestor: Alta de profesionales en clínica y permisos del índice */}
       <section
         style={{
           backgroundColor: BRAND.surface,
@@ -601,7 +912,6 @@ const inputStyle: React.CSSProperties = {
         </div>
       </section>
 
-      {/* Formulario completo de alta / edición de clínica */}
       <form
         onSubmit={handleSubmit}
         style={{
@@ -632,4 +942,76 @@ const inputStyle: React.CSSProperties = {
                 padding: '0 12px',
                 fontSize: '11px',
                 backgroundColor: BRAND.panelBg,
-                border: `1px
+                border: `1px solid ${BRAND.borderStrong}`,
+                borderRadius: '5px',
+                cursor: 'pointer',
+              }}
+            >
+              Cancelar edición
+            </button>
+          )}
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
+          <label style={{ fontSize: '12px', fontWeight: 500 }}>
+            Nombre de la clínica *
+            <input
+              type="text"
+              value={nombre}
+              onChange={(e) => setNombre(e.target.value)}
+              placeholder="Ej. Clínica Dental Dr. Murillo — Tudela"
+              required
+              style={{ ...inputStyle, marginTop: '4px' }}
+            />
+          </label>
+
+          <label style={{ fontSize: '12px', fontWeight: 500 }}>
+            Código / Referencia
+            <input
+              type="text"
+              value={codigo}
+              onChange={(e) => setCodigo(e.target.value)}
+              placeholder="Ej. NAV-TUD01"
+              style={{ ...inputStyle, marginTop: '4px' }}
+            />
+          </label>
+
+          <label style={{ fontSize: '12px', fontWeight: 500 }}>
+            Teléfono principal *
+            <input
+              type="text"
+              value={telefono}
+              onChange={(e) => setTelefono(e.target.value)}
+              placeholder="Ej. 948 000 000"
+              required
+              style={{ ...inputStyle, marginTop: '4px' }}
+            />
+          </label>
+
+          <label style={{ fontSize: '12px', fontWeight: 500 }}>
+            Teléfono urgencias / móvil
+            <input
+              type="text"
+              value={telefonoUrgencias}
+              onChange={(e) => setTelefonoUrgencias(e.target.value)}
+              placeholder="Ej. 600 000 000"
+              style={{ ...inputStyle, marginTop: '4px' }}
+            />
+          </label>
+
+          <label style={{ fontSize: '12px', fontWeight: 500 }}>
+            Dirección
+            <input
+              type="text"
+              value={direccion}
+              onChange={(e) => setDireccion(e.target.value)}
+              placeholder="Ej. Calle / Avenida y número"
+              style={{ ...inputStyle, marginTop: '4px' }}
+            />
+          </label>
+
+          <label style={{ fontSize: '12px', fontWeight: 500 }}>
+            Localidad y C.P.
+            <input
+              type="text"
+              value={ciudad
