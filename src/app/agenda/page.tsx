@@ -1,9 +1,17 @@
 'use client';
 
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import Link from 'next/link';
+import {
+  CLINICAS_INICIALES,
+  ClinicaItem,
+  STORAGE_CLINICAS_KEY,
+  STORAGE_CLINICA_ACTIVA_KEY,
+} from '@/components/ClinicasManager';
 
 interface CitaItem {
   id: string;
+  clinicaId?: string | null;
   fechaHoraInicio: string;
   duracionMinutos: number;
   motivo: string;
@@ -27,6 +35,7 @@ interface CitaItem {
 interface OpcionSimple {
   id: string;
   label: string;
+  color?: string;
 }
 
 const BRAND = {
@@ -140,6 +149,9 @@ function getFiveDays(baseIso: string) {
 }
 
 export default function AgendaPage() {
+  const [clinicas, setClinicas] = useState<ClinicaItem[]>(CLINICAS_INICIALES);
+  const [clinicaActivaId, setClinicaActivaId] = useState<string>(CLINICAS_INICIALES[0].id);
+
   const [citas, setCitas] = useState<CitaItem[]>([]);
   const [cargando, setCargando] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
@@ -151,8 +163,8 @@ export default function AgendaPage() {
 
   const [vista, setVista] = useState<'VISTA_5_DIAS' | 'VISTA_DIA'>('VISTA_5_DIAS');
   const [stepMin, setStepMin] = useState<5 | 15 | 30>(15);
-  const [horaInicio, setHoraInicio] = useState<number>(8);
-  const [horaFin, setHoraFin] = useState<number>(21);
+  const [horaInicio, setHoraInicio] = useState<number>(9);
+  const [horaFin, setHoraFin] = useState<number>(20);
 
   const [recordarSel, setRecordarSel] = useState(true);
   const [selectedDocs, setSelectedDocs] = useState<string[]>([]);
@@ -170,40 +182,84 @@ export default function AgendaPage() {
   const [tet, setTet] = useState(false);
   const [sav, setSav] = useState(false);
 
-  useEffect(() => {
+  const syncClinicaContext = useCallback(() => {
     try {
-      const savedDocs = localStorage.getItem('murillo_agenda_profesionales');
-      if (savedDocs) {
-        const parsed = JSON.parse(savedDocs);
-        if (Array.isArray(parsed) && parsed.length) setSelectedDocs(parsed);
-      }
-      const savedRange = localStorage.getItem('murillo_agenda_horario');
+      const raw = localStorage.getItem(STORAGE_CLINICAS_KEY);
+      const list: ClinicaItem[] = raw ? JSON.parse(raw) : CLINICAS_INICIALES;
+      const validList = Array.isArray(list) && list.length ? list : CLINICAS_INICIALES;
+      setClinicas(validList);
+
+      const savedActive = localStorage.getItem(STORAGE_CLINICA_ACTIVA_KEY);
+      const activeId =
+        savedActive && validList.some((c) => c.id === savedActive)
+          ? savedActive
+          : validList[0].id;
+      setClinicaActivaId(activeId);
+
+      const activeClinic = validList.find((c) => c.id === activeId) || validList[0];
+
+      const savedRange = localStorage.getItem(`murillo_agenda_horario_${activeId}`);
       if (savedRange) {
         const r = JSON.parse(savedRange);
         if (typeof r.h0 === 'number' && typeof r.h1 === 'number' && r.h1 > r.h0) {
           setHoraInicio(r.h0);
           setHoraFin(r.h1);
+        } else {
+          setHoraInicio(activeClinic.horaInicio);
+          setHoraFin(activeClinic.horaFin);
         }
         if (r.step === 5 || r.step === 15 || r.step === 30) {
           setStepMin(r.step);
         }
+      } else {
+        setHoraInicio(activeClinic.horaInicio);
+        setHoraFin(activeClinic.horaFin);
       }
+
+      const savedDocs = localStorage.getItem(`murillo_agenda_profesionales_${activeId}`);
+      if (savedDocs) {
+        const parsed = JSON.parse(savedDocs);
+        if (Array.isArray(parsed)) setSelectedDocs(parsed);
+      } else {
+        setSelectedDocs(activeClinic.profesionales.map((p) => p.id));
+      }
+
+      setFSillon('ALL');
+      setSel(null);
     } catch {}
   }, []);
 
   useEffect(() => {
+    syncClinicaContext();
+    window.addEventListener('storage', syncClinicaContext);
+    window.addEventListener('murillo-clinica-changed', syncClinicaContext);
+    return () => {
+      window.removeEventListener('storage', syncClinicaContext);
+      window.removeEventListener('murillo-clinica-changed', syncClinicaContext);
+    };
+  }, [syncClinicaContext]);
+
+  const clinicaActiva = useMemo(
+    () => clinicas.find((c) => c.id === clinicaActivaId) || clinicas[0],
+    [clinicas, clinicaActivaId]
+  );
+
+  useEffect(() => {
+    if (!clinicaActivaId) return;
     try {
       localStorage.setItem(
-        'murillo_agenda_horario',
+        `murillo_agenda_horario_${clinicaActivaId}`,
         JSON.stringify({ h0: horaInicio, h1: horaFin, step: stepMin })
       );
     } catch {}
-  }, [horaInicio, horaFin, stepMin]);
+  }, [clinicaActivaId, horaInicio, horaFin, stepMin]);
 
   const load = useCallback(async () => {
+    if (!clinicaActivaId) return;
     setCargando(true);
     try {
       const q = new URLSearchParams();
+      q.set('clinicaId', clinicaActivaId);
       if (fFecha && vista === 'VISTA_DIA') q.set('fecha', fFecha);
       if (fEst !== 'ALL') q.set('estado', fEst);
       if (fSillon !== 'ALL') q.set('sillonId', fSillon);
@@ -219,7 +275,7 @@ export default function AgendaPage() {
     } finally {
       setCargando(false);
     }
-  }, [fFecha, fEst, fSillon, vista]);
+  }, [clinicaActivaId, fFecha, fEst, fSillon, vista]);
 
   useEffect(() => {
     load();
@@ -227,44 +283,58 @@ export default function AgendaPage() {
 
   const { pacs, docs, sils } = useMemo(() => {
     const pm = new Map<string, string>();
-    const dm = new Map<string, string>();
+    const dm = new Map<string, { label: string; color?: string }>();
     const sm = new Map<string, string>();
+
+    if (clinicaActiva) {
+      for (const p of clinicaActiva.profesionales) {
+        dm.set(p.id, { label: p.nombre, color: p.color });
+      }
+      for (const d of clinicaActiva.despachos) {
+        sm.set(d.id, d.nombre);
+      }
+    }
+
     for (const c of citas) {
       if (c.paciente?.id) {
         pm.set(c.paciente.id, `${c.paciente.nombre || ''} ${c.paciente.apellidos || ''}`.trim());
       }
       if (c.doctor?.id) {
-        dm.set(
-          c.doctor.id,
-          `${c.doctor.apellidos || ''}, ${c.doctor.nombre || ''}`.replace(/^,\s*/, '')
-        );
+        const prev = dm.get(c.doctor.id);
+        dm.set(c.doctor.id, {
+          label:
+            prev?.label ||
+            `${c.doctor.apellidos || ''}, ${c.doctor.nombre || ''}`.replace(/^,\s*/, ''),
+          color: prev?.color,
+        });
       }
       if (c.sillon?.id) {
         sm.set(c.sillon.id, c.sillon.nombre);
       }
     }
+
     return {
       pacs: [...pm].map(([id, label]) => ({ id, label })) as OpcionSimple[],
-      docs: [...dm].map(([id, label]) => ({ id, label })) as OpcionSimple[],
+      docs: [...dm].map(([id, info]) => ({ id, label: info.label, color: info.color })) as OpcionSimple[],
       sils: [...sm].map(([id, label]) => ({ id, label })) as OpcionSimple[],
     };
-  }, [citas]);
+  }, [citas, clinicaActiva]);
 
   useEffect(() => {
     if (pacs.length && !pacId) setPacId(pacs[0].id);
-    if (docs.length && !docId) setDocId(docs[0].id);
-    if (sils.length && !silId) setSilId(sils[0].id);
-    if (docs.length) {
-      setSelectedDocs((prev) => (prev.length ? prev : docs.map((d) => d.id)));
-    }
+    if (docs.length && !docs.some((d) => d.id === docId)) setDocId(docs[0].id);
+    if (sils.length && !sils.some((s) => s.id === silId)) setSilId(sils[0].id);
   }, [pacs, docs, sils, pacId, docId, silId]);
 
   useEffect(() => {
-    if (!recordarSel) return;
+    if (!recordarSel || !clinicaActivaId) return;
     try {
-      localStorage.setItem('murillo_agenda_profesionales', JSON.stringify(selectedDocs));
+      localStorage.setItem(
+        `murillo_agenda_profesionales_${clinicaActivaId}`,
+        JSON.stringify(selectedDocs)
+      );
     } catch {}
-  }, [selectedDocs, recordarSel]);
+  }, [selectedDocs, recordarSel, clinicaActivaId]);
 
   const docColorMap = useMemo(() => {
     const map: Record<string, (typeof DOC_COLORS)[number]> = {};
@@ -309,6 +379,7 @@ export default function AgendaPage() {
 
   const citasFiltradas = useMemo(() => {
     return citas.filter((c) => {
+      if (c.clinicaId && clinicaActivaId && c.clinicaId !== clinicaActivaId) return false;
       const dKey = c.doctor?.id || 'NONE';
       if (docs.length && selectedDocs.length && !selectedDocs.includes(dKey)) return false;
       if (fEsp !== 'ALL') {
@@ -317,7 +388,7 @@ export default function AgendaPage() {
       }
       return true;
     });
-  }, [citas, docs.length, selectedDocs, fEsp]);
+  }, [citas, clinicaActivaId, docs.length, selectedDocs, fEsp]);
 
   function toggleDoc(id: string) {
     setSelectedDocs((prev) =>
@@ -342,6 +413,7 @@ export default function AgendaPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          clinicaId: clinicaActivaId,
           pacienteId: pacId,
           doctorId: docId || null,
           sillonId: silId || null,
@@ -411,17 +483,28 @@ export default function AgendaPage() {
       >
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
           <div style={{ marginRight: '8px' }}>
-            <div
-              style={{
-                fontSize: '10px',
-                fontWeight: 500,
-                letterSpacing: '2.2px',
-                textTransform: 'uppercase',
-                color: BRAND.muted,
-                lineHeight: 1.1,
-              }}
-            >
-              GESTIÓN CLÍNICA
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span
+                style={{
+                  fontSize: '10px',
+                  fontWeight: 600,
+                  letterSpacing: '1.4px',
+                  textTransform: 'uppercase',
+                  color: BRAND.primaryDark,
+                  backgroundColor: BRAND.softBg,
+                  padding: '2px 7px',
+                  borderRadius: '999px',
+                  border: `1px solid ${BRAND.soft}`,
+                }}
+              >
+                {clinicaActiva?.codigo || 'SEDE'} · {clinicaActiva?.nombre || 'Clínica'}
+              </span>
+              <Link
+                href="/clinicas"
+                style={{ fontSize: '11px', color: BRAND.primary, fontWeight: 500 }}
+              >
+                Cambiar clínica
+              </Link>
             </div>
             <div
               style={{
@@ -429,7 +512,8 @@ export default function AgendaPage() {
                 fontWeight: 500,
                 letterSpacing: '0.6px',
                 color: BRAND.primary,
-                lineHeight: 1.2,
+                lineHeight: 1.25,
+                marginTop: '3px',
               }}
             >
               Agenda de Citas
