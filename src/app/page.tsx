@@ -47,6 +47,8 @@ export default function PaginaPrincipalLogin() {
   const [clinicas, setClinicas] = useState<ClinicaItem[]>(CLINICAS_INICIALES);
   const [cuentas, setCuentas] = useState<CuentaAcceso[]>(CUENTAS_INICIALES);
   const [cuentaId, setCuentaId] = useState<string>(CUENTAS_INICIALES[0].id);
+  const [password, setPassword] = useState<string>('');
+  const [errorPass, setErrorPass] = useState<string | null>(null);
 
   useEffect(() => {
     try {
@@ -80,9 +82,23 @@ export default function PaginaPrincipalLogin() {
     return clinicas.filter((cl) => cuentaActual.clinicasPermitidas.includes(cl.id));
   }, [clinicas, cuentaActual]);
 
+  function handleCuentaChange(nextId: string) {
+    setCuentaId(nextId);
+    setPassword('');
+    setErrorPass(null);
+  }
+
   function handleEntrar(e: React.FormEvent) {
     e.preventDefault();
+    setErrorPass(null);
+
     if (!cuentaActual) return;
+
+    const passRequerida = (cuentaActual.password || '').trim();
+    if (passRequerida && password !== passRequerida) {
+      setErrorPass('Contraseña incorrecta para la cuenta seleccionada.');
+      return;
+    }
 
     let targetClinica = '';
     try {
@@ -221,7 +237,7 @@ export default function PaginaPrincipalLogin() {
               color: BRAND.primary,
             }}
           >
-            MODO CONSTRUCCIÓN · ACCESO RÁPIDO
+            ACCESO A CLÍNICA
           </div>
           <h1
             style={{
@@ -239,7 +255,7 @@ export default function PaginaPrincipalLogin() {
           Usuario o profesional
           <select
             value={cuentaId}
-            onChange={(e) => setCuentaId(e.target.value)}
+            onChange={(e) => handleCuentaChange(e.target.value)}
             style={{ ...inputStyle, marginTop: '5px' }}
           >
             {cuentas.map((c) => (
@@ -249,6 +265,41 @@ export default function PaginaPrincipalLogin() {
             ))}
           </select>
         </label>
+
+        <label style={{ fontSize: '12px', fontWeight: 500, color: BRAND.ink }}>
+          Contraseña
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              if (errorPass) setErrorPass(null);
+            }}
+            placeholder="Introduce tu contraseña (si está configurada)"
+            autoComplete="current-password"
+            style={{
+              ...inputStyle,
+              marginTop: '5px',
+              border: `1px solid ${errorPass ? '#dc2626' : BRAND.borderStrong}`,
+            }}
+          />
+        </label>
+
+        {errorPass && (
+          <div
+            style={{
+              backgroundColor: '#fef2f2',
+              border: '1px solid #fecaca',
+              color: '#991b1b',
+              borderRadius: '6px',
+              padding: '9px 12px',
+              fontSize: '12px',
+              fontWeight: 500,
+            }}
+          >
+            {errorPass}
+          </div>
+        )}
 
         <div
           style={{
