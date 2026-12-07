@@ -150,9 +150,6 @@ export function puedeAccederClinica(clinicaId: string | null | undefined): boole
   if (!clinicaId) return false;
   const ctx = obtenerContextoAccesoClinica();
   if (!ctx.cuenta) return false;
-  if (ctx.esGestor) {
-    return ctx.clinicasDisponibles.some((cl) => cl.id === clinicaId);
-  }
   return ctx.clinicasDisponibles.some((cl) => cl.id === clinicaId);
 }
 
