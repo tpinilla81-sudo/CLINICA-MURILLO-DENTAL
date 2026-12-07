@@ -1,98 +1,105 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { sql } from '@/lib/db';
 import { hashearPassword } from '@/lib/seguridadPassword';
+import { leerSesionDesdeRequest } from '@/lib/sesion';
 
-export type RolUsuario = 'GESTOR' | 'PROFESIONAL';
-
-export interface NuevoProfesionalPayload {
-  id: string;
-  nombre: string;
-  password: string; // Contraseña asignada por el gestor desde su página
-  clinicasPermitidas: string[];
-  seccionesPermitidas: string[];
-  activo?: boolean;
-}
-
-// Sustituye esta función por tu INSERT real en la base de datos de producción
-async function insertarProfesionalEnDb(usuario: {
-  id: string;
-  nombre: string;
-  passwordHash: string;
-  rol: RolUsuario;
-  clinicasPermitidas: string[];
-  seccionesPermitidas: string[];
-  activo: boolean;
-}) {
-  // Ejemplo con SQL (ajusta nombres de tabla y columnas si difieren):
-  // await db.query(
-  //   `INSERT INTO usuarios (id, nombre, password_hash, rol, clinicas_permitidas, secciones_permitidas, activo)
-  //    VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-  //   [
-  //     usuario.id,
-  //     usuario.nombre,
-  //     usuario.passwordHash,
-  //     usuario.rol,
-  //     usuario.clinicasPermitidas,
-  //     usuario.seccionesPermitidas,
-  //     usuario.activo,
-  //   ]
-  // );
-  return usuario;
-}
-
-export async function POST(req: NextRequest) {
+export async function GET(req: NextRequest) {
   try {
-    // 1. Verifica que quien llama está autenticado y tiene rol GESTOR
-    const rolSesion = req.headers.get('x-user-role'); // Conecta aquí tu sesión verificada con SESSION_SECRET
-    if (rolSesion !== 'GESTOR') {
+    const sesion = leerSesionDesdeRequest(req);
+    if (!sesion || sesion.rol !== 'GESTOR') {
       return NextResponse.json(
-        { error: 'Solo un usuario con rol GESTOR puede dar de alta profesionales.' },
+        { error: 'Acceso denegado: se requiere sesión con rol GESTOR.' },
         { status: 403 }
       );
     }
 
-    const body = (await req.json()) as NuevoProfesionalPayload;
+    const profesionales = await sql`
+      SELECT
+        id,
+        nombre,
+        rol,
+        clinicas_permitidas,
+        secciones_permitidas,
+        activo,
+        creado_en
+      FROM usuarios
+      WHERE rol = 'PROFESIONAL'
+      ORDER BY nombre ASC
+    `;
 
-    if (!body.id?.trim() || !body.nombre?.trim() || !body.password || body.password.length < 6) {
+    return NextResponse.json({ ok: true, profesionales });
+  } catch (error) {
+    console.error('Error en GET /api/profesionales:', error);
+    return NextResponse.json(
+      { error: 'Error al consultar los profesionales.' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const sesion = leerSesionDesdeRequest(req);
+    if (!sesion || sesion.rol !== 'GESTOR') {
       return NextResponse.json(
-        { error: 'Faltan datos obligatorios o la contraseña es demasiado corta.' },
+        { error: 'Acceso denegado: se requiere sesión con rol GESTOR.' },
+        { status: 403 }
+      );
+    }
+
+    const body = await req.json();
+    const id = String(body.id || '').trim();
+    const nombre = String(body.nombre || '').trim();
+    const password = String(body.password || '');
+
+    if (!id || !nombre || password.length < 6) {
+      return NextResponse.json(
+        { error: 'Faltan datos válidos (id, nombre o contraseña de al menos 6 caracteres).' },
         { status: 400 }
       );
     }
 
-    // 2. Hashea la contraseña en el servidor antes de guardar en BD (nunca texto plano)
-    const passwordHash = hashearPassword(body.password);
+    const passwordHash = hashearPassword(password);
+    const clinicas = Array.isArray(body.clinicasPermitidas) ? body.clinicasPermitidas : [];
+    const secciones = Array.isArray(body.seccionesPermitidas)
+      ? body.seccionesPermitidas
+      : ['agenda', 'pacientes'];
+    const activo = body.activo ?? true;
 
-    const nuevoProfesional = await insertarProfesionalEnDb({
-      id: body.id.trim(),
-      nombre: body.nombre.trim(),
-      passwordHash,
-      rol: 'PROFESIONAL',
-      clinicasPermitidas: Array.isArray(body.clinicasPermitidas) ? body.clinicasPermitidas : [],
-      seccionesPermitidas: Array.isArray(body.seccionesPermitidas)
-        ? body.seccionesPermitidas
-        : ['agenda', 'pacientes'],
-      activo: body.activo ?? true,
-    });
+    const rows = await sql`
+      INSERT INTO usuarios (
+        id,
+        nombre,
+        password_hash,
+        rol,
+        clinicas_permitidas,
+        secciones_permitidas,
+        activo
+      )
+      VALUES (
+        ${id},
+        ${nombre},
+        ${passwordHash},
+        'PROFESIONAL',
+        ${JSON.stringify(clinicas)}::jsonb,
+        ${JSON.stringify(secciones)}::jsonb,
+        ${activo}
+      )
+      RETURNING
+        id,
+        nombre,
+        rol,
+        clinicas_permitidas,
+        secciones_permitidas,
+        activo,
+        creado_en
+    `;
 
-    // 3. Devuelve los datos sin exponer jamás passwordHash ni password
-    return NextResponse.json(
-      {
-        ok: true,
-        profesional: {
-          id: nuevoProfesional.id,
-          nombre: nuevoProfesional.nombre,
-          rol: nuevoProfesional.rol,
-          clinicasPermitidas: nuevoProfesional.clinicasPermitidas,
-          seccionesPermitidas: nuevoProfesional.seccionesPermitidas,
-          activo: nuevoProfesional.activo,
-        },
-      },
-      { status: 201 }
-    );
+    return NextResponse.json({ ok: true, profesional: rows[0] }, { status: 201 });
   } catch (error) {
-    console.error('Error creando profesional:', error);
+    console.error('Error en POST /api/profesionales:', error);
     return NextResponse.json(
-      { error: 'No se pudo crear el profesional en la base de datos.' },
+      { error: 'No se pudo guardar el profesional.' },
       { status: 500 }
     );
   }
