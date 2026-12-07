@@ -56,7 +56,7 @@ const styles = `
   .sidebar-logo {
     height: 36px;
     width: auto;
-    max-width: 148px;
+    max-width: 160px;
     object-fit: contain;
     flex-shrink: 0;
   }
