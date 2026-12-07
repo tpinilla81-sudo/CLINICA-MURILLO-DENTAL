@@ -145,8 +145,25 @@ export function LoginPortal() {
     e.preventDefault();
     setErrorPass(null);
 
-    const passRequerida = (cuentaSeleccionada?.password || '').trim();
-    if (passRequerida && password !== passRequerida) {
+    if (!cuentaSeleccionada) {
+      setErrorPass('Selecciona una cuenta válida.');
+      return;
+    }
+
+    const passRequerida = cuentaSeleccionada.password || '';
+    if (!passRequerida) {
+      setErrorPass(
+        'Esta cuenta aún no tiene contraseña configurada. asígnala antes de iniciar sesión.'
+      );
+      return;
+    }
+
+    if (!password) {
+      setErrorPass('Introduce tu contraseña para acceder.');
+      return;
+    }
+
+    if (password !== passRequerida) {
       setErrorPass('Contraseña incorrecta para la cuenta seleccionada.');
       return;
     }
@@ -211,7 +228,7 @@ export function LoginPortal() {
               color: BRAND.primary,
             }}
           >
-            ACCESO A CLÍNICA
+            ACCESO PROTEGIDO · DATOS CLÍNICOS
           </div>
           <h1
             style={{
@@ -259,8 +276,9 @@ export function LoginPortal() {
               setPassword(e.target.value);
               if (errorPass) setErrorPass(null);
             }}
-            placeholder=""
+            placeholder="Introduce tu contraseña"
             autoComplete="current-password"
+            required
             style={{
               width: '100%',
               height: '38px',
@@ -302,7 +320,7 @@ export function LoginPortal() {
           }}
         >
           {cuentaSeleccionada?.rol === 'GESTOR'
-            ? 'Acceso gestor: todas las clínicas y apartados habilitados.'
+            ? 'Acceso gestor: todas las clínicas y apartados habilitados según permisos.'
             : `Clínicas asignadas: ${
                 clinicasDisponibles.map((cl) => cl.codigo).join(', ') || 'Ninguna'
               }`}
