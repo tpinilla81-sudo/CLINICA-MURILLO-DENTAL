@@ -1,10 +1,17 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import {
+  CLINICAS_INICIALES,
+  ClinicaItem,
+  STORAGE_CLINICAS_KEY,
+  STORAGE_CLINICA_ACTIVA_KEY,
+} from './ClinicasManager';
 
 const NAV_ITEMS = [
+  { href: '/clinicas', label: 'Clínicas', tag: 'Sedes' },
   { href: '/', label: 'Inicio', tag: 'Panel' },
   { href: '/agenda', label: 'Agenda', tag: 'Citas' },
   { href: '/pacientes', label: 'Pacientes', tag: null },
@@ -15,6 +22,41 @@ const NAV_ITEMS = [
 export function SidebarNav() {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
+  const [clinicas, setClinicas] = useState<ClinicaItem[]>(CLINICAS_INICIALES);
+  const [activaId, setActivaId] = useState<string>(CLINICAS_INICIALES[0].id);
+
+  useEffect(() => {
+    const syncClinicas = () => {
+      try {
+        const raw = localStorage.getItem(STORAGE_CLINICAS_KEY);
+        const list: ClinicaItem[] = raw ? JSON.parse(raw) : CLINICAS_INICIALES;
+        const validList = Array.isArray(list) && list.length ? list : CLINICAS_INICIALES;
+        setClinicas(validList);
+        const savedActive = localStorage.getItem(STORAGE_CLINICA_ACTIVA_KEY);
+        if (savedActive && validList.some((c) => c.id === savedActive)) {
+          setActivaId(savedActive);
+        } else {
+          setActivaId(validList[0].id);
+        }
+      } catch {}
+    };
+
+    syncClinicas();
+    window.addEventListener('storage', syncClinicas);
+    window.addEventListener('murillo-clinica-changed', syncClinicas);
+    return () => {
+      window.removeEventListener('storage', syncClinicas);
+      window.removeEventListener('murillo-clinica-changed', syncClinicas);
+    };
+  }, []);
+
+  function onChangeClinica(nextId: string) {
+    setActivaId(nextId);
+    try {
+      localStorage.setItem(STORAGE_CLINICA_ACTIVA_KEY, nextId);
+      window.dispatchEvent(new Event('murillo-clinica-changed'));
+    } catch {}
+  }
 
   return (
     <aside className={collapsed ? 'sidebar is-collapsed' : 'sidebar'}>
@@ -88,6 +130,51 @@ export function SidebarNav() {
             {collapsed ? '→' : '←'}
           </button>
         </div>
+
+        {!collapsed && (
+          <div
+            style={{
+              marginBottom: '12px',
+              padding: '8px',
+              backgroundColor: '#eef7f9',
+              border: '1px solid #d6e3e7',
+              borderRadius: '6px',
+            }}
+          >
+            <div
+              style={{
+                fontSize: '10px',
+                fontWeight: 600,
+                color: '#0e848d',
+                textTransform: 'uppercase',
+                marginBottom: '4px',
+              }}
+            >
+              Clínica activa
+            </div>
+            <select
+              aria-label="Seleccionar clínica activa"
+              value={activaId}
+              onChange={(e) => onChangeClinica(e.target.value)}
+              style={{
+                width: '100%',
+                height: '30px',
+                padding: '0 6px',
+                fontSize: '11px',
+                fontWeight: 500,
+                backgroundColor: '#ffffff',
+                border: '1px solid #b6cbd1',
+                borderRadius: '5px',
+              }}
+            >
+              {clinicas.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.codigo} · {c.nombre.replace('Clínica Dental Dr. Pablo Murillo — ', '')}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         <nav className="sidebar-nav" aria-label="Navegación principal">
           {NAV_ITEMS.map((item) => {
