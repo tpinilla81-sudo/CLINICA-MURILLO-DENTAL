@@ -72,10 +72,6 @@ export type DatosAccionClinicaNormalizados =
       evolucion: string;
     };
 
-/**
- * 1. Sustituye esta función por tu consulta real a la base de datos (Prisma, Drizzle, SQL, etc.).
- * Debe cargar el paciente incluyendo `clinicaId` y sus colecciones clínicas ordenadas.
- */
 async function consultarFichaPacienteEnDb(
   pacienteId: string
 ): Promise<FichaPacienteDb | null> {
@@ -83,10 +79,6 @@ async function consultarFichaPacienteEnDb(
   return null;
 }
 
-/**
- * 2. Sustituye esta función por tu inserción/actualización real en base de datos,
- * asegurando siempre el vínculo con `pacienteId` y `clinicaId` validada en servidor.
- */
 async function persistirAccionClinicaEnDb(params: {
   pacienteId: string;
   clinicaId: string;
@@ -112,7 +104,9 @@ function tieneAccesoAClinica(
 
 function validarYNormalizarAccion(
   body: Record<string, unknown>
-): { ok: true; accion: DatosAccionClinicaNormalizados } | { ok: false; error: string } {
+):
+  | { ok: true; accion: DatosAccionClinicaNormalizados }
+  | { ok: false; error: string } {
   const tipoAccion = String(body.tipoAccion || '').trim();
 
   if (tipoAccion === 'ODONTOGRAMA') {
@@ -122,7 +116,10 @@ function validarYNormalizarAccion(
     const notasRaw = typeof body.notas === 'string' ? body.notas.trim() : '';
 
     if (!Number.isInteger(piezaDental) || piezaDental <= 0) {
-      return { ok: false, error: 'La pieza dental debe ser un número entero válido.' };
+      return {
+        ok: false,
+        error: 'La pieza dental debe ser un número entero válido.',
+      };
     }
     if (!caraDental || !estadoHallazgo) {
       return {
@@ -149,7 +146,9 @@ function validarYNormalizarAccion(
     const ajusteRaw =
       typeof body.ajusteRealizado === 'string' ? body.ajusteRealizado.trim() : '';
     const piezaNum =
-      body.piezaDental === null || body.piezaDental === undefined || body.piezaDental === ''
+      body.piezaDental === null ||
+      body.piezaDental === undefined ||
+      body.piezaDental === ''
         ? null
         : Number(body.piezaDental);
 
@@ -160,7 +159,10 @@ function validarYNormalizarAccion(
       };
     }
     if (piezaNum !== null && (!Number.isInteger(piezaNum) || piezaNum <= 0)) {
-      return { ok: false, error: 'La pieza dental de Tetoque no es válida.' };
+      return {
+        ok: false,
+        error: 'La pieza dental de Tetoque no es válida.',
+      };
     }
 
     const fechaControlRaw =
@@ -243,7 +245,10 @@ export async function GET(
     )
   ) {
     return NextResponse.json(
-      { ok: false, error: 'Acceso denegado: el paciente pertenece a otra clínica.' },
+      {
+        ok: false,
+        error: 'Acceso denegado: el paciente pertenece a otra clínica.',
+      },
       { status: 403 }
     );
   }
@@ -292,7 +297,10 @@ export async function POST(
     )
   ) {
     return NextResponse.json(
-      { ok: false, error: 'Acceso denegado: no puedes modificar datos de otra clínica.' },
+      {
+        ok: false,
+        error: 'Acceso denegado: no puedes modificar datos de otra clínica.',
+      },
       { status: 403 }
     );
   }
