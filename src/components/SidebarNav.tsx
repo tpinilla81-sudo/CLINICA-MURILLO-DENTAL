@@ -123,27 +123,13 @@ export function SidebarNav() {
     return clinicas.filter((cl) => cuentaActual.clinicasPermitidas.includes(cl.id));
   }, [clinicas, cuentaActual]);
 
+  // En el índice solo aparecen las secciones de trabajo permitidas (nunca /login ni /gestor)
   const navItems = useMemo(() => {
-    const items: { href: string; label: string; tag: string | null }[] = [
-      { href: '/login', label: 'Entrada / Login', tag: 'Libre' },
-    ];
-
-    if (cuentaActual?.rol === 'GESTOR') {
-      items.push({ href: '/gestor', label: 'Panel Gestor', tag: 'Admin' });
-    } else {
-      items.push({ href: '/inicio-profesional', label: 'Mi Inicio', tag: 'Perfil' });
-    }
-
-    for (const sec of SECCION_LINKS) {
-      if (
+    return SECCION_LINKS.filter(
+      (sec) =>
         cuentaActual?.rol === 'GESTOR' ||
         cuentaActual?.seccionesPermitidas.includes(sec.seccion)
-      ) {
-        items.push({ href: sec.href, label: sec.label, tag: sec.tag });
-      }
-    }
-
-    return items;
+    );
   }, [cuentaActual]);
 
   function onChangeClinica(nextId: string) {
@@ -167,7 +153,7 @@ export function SidebarNav() {
       <div>
         <div className="sidebar-top">
           <Link
-            href={cuentaActual?.rol === 'GESTOR' ? '/gestor' : '/inicio-profesional'}
+            href={cuentaActual?.rol === 'GESTOR' ? '/clinicas' : '/inicio-profesional'}
             className="sidebar-brand"
             title="Clínica Dental Dr. Pablo Murillo"
           >
@@ -296,7 +282,7 @@ export function SidebarNav() {
           </div>
         )}
 
-        <nav className="sidebar-nav" aria-label="Navegación principal">
+        <nav className="sidebar-nav" aria-label="Navegación de clínica">
           {navItems.map((item) => {
             const isActive =
               pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -315,9 +301,32 @@ export function SidebarNav() {
         </nav>
       </div>
 
-      <div className="sidebar-footer">
-        <span className="status-dot" />
-        {!collapsed && <span>{sesion.nombre}</span>}
+      <div
+        className="sidebar-footer"
+        style={{ flexDirection: 'column', alignItems: 'stretch', gap: '8px' }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <span className="status-dot" />
+          {!collapsed && <span>{sesion.nombre}</span>}
+        </div>
+        {!collapsed && (
+          <Link
+            href="/login"
+            style={{
+              display: 'block',
+              textAlign: 'center',
+              padding: '6px 8px',
+              fontSize: '11px',
+              fontWeight: 600,
+              color: '#09636a',
+              backgroundColor: '#eef7f9',
+              border: '1px solid #bddbe2',
+              borderRadius: '5px',
+            }}
+          >
+            Cambiar usuario / Login
+          </Link>
+        )}
       </div>
     </aside>
   );
