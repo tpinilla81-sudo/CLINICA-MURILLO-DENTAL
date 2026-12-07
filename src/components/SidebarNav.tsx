@@ -1,5 +1,5 @@
 <img
-  src="/logo_clinica.svg"
+  src="/logo-clinica.svg"
   alt="Clínica Dental Dr. Pablo Murillo"
   className="sidebar-logo"
 />
