@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   CLINICAS_INICIALES,
@@ -9,13 +9,19 @@ import {
   STORAGE_CLINICA_ACTIVA_KEY,
 } from './ClinicasManager';
 
-export type SeccionIndice = 'agenda' | 'pacientes' | 'presupuestos' | 'operativa' | 'clinicas';
+export type SeccionIndice =
+  | 'agenda'
+  | 'pacientes'
+  | 'presupuestos'
+  | 'operativa'
+  | 'clinicas';
 
 export interface CuentaAcceso {
   id: string;
   nombre: string;
   rol: 'GESTOR' | 'PROFESIONAL';
   especialidadOrCargo: string;
+  password?: string;
   clinicasPermitidas: string[]; // vacío si es GESTOR (acceso a todas)
   seccionesPermitidas: SeccionIndice[];
 }
@@ -29,6 +35,7 @@ export const CUENTAS_INICIALES: CuentaAcceso[] = [
     nombre: 'Gestor General',
     rol: 'GESTOR',
     especialidadOrCargo: 'Dirección y Administración Multiclínica',
+    password: '',
     clinicasPermitidas: [],
     seccionesPermitidas: ['agenda', 'pacientes', 'presupuestos', 'operativa', 'clinicas'],
   },
@@ -37,6 +44,7 @@ export const CUENTAS_INICIALES: CuentaAcceso[] = [
     nombre: 'Dr. Pablo Murillo',
     rol: 'PROFESIONAL',
     especialidadOrCargo: 'Implantología y Cirugía',
+    password: '',
     clinicasPermitidas: ['clinica-zaragoza-madrid', 'clinica-cortes-navarra'],
     seccionesPermitidas: ['agenda', 'pacientes', 'presupuestos'],
   },
@@ -45,6 +53,7 @@ export const CUENTAS_INICIALES: CuentaAcceso[] = [
     nombre: 'Dr. Diego',
     rol: 'PROFESIONAL',
     especialidadOrCargo: 'Ortodoncia e Invisalign',
+    password: '',
     clinicasPermitidas: ['clinica-zaragoza-madrid'],
     seccionesPermitidas: ['agenda', 'pacientes'],
   },
@@ -53,6 +62,7 @@ export const CUENTAS_INICIALES: CuentaAcceso[] = [
     nombre: 'Dra. Patricia',
     rol: 'PROFESIONAL',
     especialidadOrCargo: 'Odontología Conservadora y Estética',
+    password: '',
     clinicasPermitidas: ['clinica-zaragoza-cadena'],
     seccionesPermitidas: ['agenda', 'pacientes', 'presupuestos', 'operativa'],
   },
@@ -76,9 +86,10 @@ export function LoginPortal() {
   const [clinicas, setClinicas] = useState<ClinicaItem[]>(CLINICAS_INICIALES);
   const [cuentas, setCuentas] = useState<CuentaAcceso[]>(CUENTAS_INICIALES);
   const [cuentaId, setCuentaId] = useState<string>(CUENTAS_INICIALES[0].id);
-  const [clinicaId, setClinicaId] = useState<string>(CLINICAS_INICIALES[0].id);
+  const [password, setPassword] = useState<string>('');
+  const [errorPass, setErrorPass] = useState<string | null>(null);
 
-  useEffect(() => {
+  const cargarEstadoLocal = useCallback(() => {
     try {
       const rawClinicas = localStorage.getItem(STORAGE_CLINICAS_KEY);
       const listClinicas: ClinicaItem[] = rawClinicas
@@ -104,14 +115,25 @@ export function LoginPortal() {
       if (savedSession) {
         const parsed = JSON.parse(savedSession);
         if (parsed.cuentaId && validCuentas.some((c) => c.id === parsed.cuentaId)) {
-          setCuentaId(parsed.cuentaId);
-        }
-        if (parsed.clinicaId && validClinicas.some((cl) => cl.id === parsed.clinicaId)) {
-          setClinicaId(parsed.clinicaId);
+          setCuentaId((prev) =>
+            validCuentas.some((c) => c.id === prev) ? prev : parsed.cuentaId
+          );
         }
       }
     } catch {}
   }, []);
+
+  useEffect(() => {
+    cargarEstadoLocal();
+    window.addEventListener('storage', cargarEstadoLocal);
+    window.addEventListener('murillo-clinica-changed', cargarEstadoLocal);
+    window.addEventListener('murillo-sesion-changed', cargarEstadoLocal);
+    return () => {
+      window.removeEventListener('storage', cargarEstadoLocal);
+      window.removeEventListener('murillo-clinica-changed', cargarEstadoLocal);
+      window.removeEventListener('murillo-sesion-changed', cargarEstadoLocal);
+    };
+  }, [cargarEstadoLocal]);
 
   const cuentaSeleccionada =
     cuentas.find((c) => c.id === cuentaId) || cuentas[0];
@@ -123,21 +145,34 @@ export function LoginPortal() {
           cuentaSeleccionada?.clinicasPermitidas.includes(cl.id)
         );
 
-  useEffect(() => {
-    if (!clinicasDisponibles.length) return;
-    if (!clinicasDisponibles.some((cl) => cl.id === clinicaId)) {
-      setClinicaId(clinicasDisponibles[0].id);
-    }
-  }, [clinicasDisponibles, clinicaId]);
+  function handleCuentaChange(nextId: string) {
+    setCuentaId(nextId);
+    setPassword('');
+    setErrorPass(null);
+  }
 
   function handleLogin(e: React.FormEvent) {
     e.preventDefault();
-    const targetClinica =
-      clinicasDisponibles.find((cl) => cl.id === clinicaId)?.id ||
-      clinicas[0]?.id ||
-      '';
+    setErrorPass(null);
 
+    const passRequerida = (cuentaSeleccionada?.password || '').trim();
+    if (passRequerida && password !== passRequerida) {
+      setErrorPass('Contraseña incorrecta para la cuenta seleccionada.');
+      return;
+    }
+
+    let targetClinica = '';
     try {
+      const savedActive = localStorage.getItem(STORAGE_CLINICA_ACTIVA_KEY);
+      if (
+        savedActive &&
+        clinicasDisponibles.some((cl) => cl.id === savedActive)
+      ) {
+        targetClinica = savedActive;
+      } else {
+        targetClinica = clinicasDisponibles[0]?.id || clinicas[0]?.id || '';
+      }
+
       localStorage.setItem(
         STORAGE_SESION_ACTIVA_KEY,
         JSON.stringify({
@@ -162,7 +197,7 @@ export function LoginPortal() {
   }
 
   return (
-    <div style={{ maxWidth: '680px', margin: '24px auto' }}>
+    <div style={{ maxWidth: '520px', margin: '24px auto' }}>
       <form
         onSubmit={handleLogin}
         style={{
@@ -186,7 +221,7 @@ export function LoginPortal() {
               color: BRAND.primary,
             }}
           >
-            ACCESO LIBRE · SIN CONTRASEÑA
+            ACCESO A CLÍNICA
           </div>
           <h1
             style={{
@@ -196,24 +231,22 @@ export function LoginPortal() {
               color: BRAND.ink,
             }}
           >
-            Iniciar sesión en la Clínica
+            Iniciar sesión
           </h1>
-          <p style={{ margin: '4px 0 0', fontSize: '12px', color: BRAND.muted }}>
-            Selecciona si entras como <strong>Gestor</strong> (acceso a todas las clínicas y panel de altas/permisos) o como <strong>Profesional</strong> (acceso a tu clínica y secciones autorizadas).
-          </p>
         </div>
 
-        <label style={{ fontSize: '12px', fontWeight: 500 }}>
-          Seleccionar cuenta (Gestor o Profesional)
+        <label style={{ fontSize: '12px', fontWeight: 500, color: BRAND.ink }}>
+          Usuario o profesional
           <select
             value={cuentaId}
-            onChange={(e) => setCuentaId(e.target.value)}
+            onChange={(e) => handleCuentaChange(e.target.value)}
             style={{
               width: '100%',
               height: '38px',
               padding: '0 10px',
               marginTop: '6px',
               fontSize: '13px',
+              color: BRAND.ink,
               border: `1px solid ${BRAND.borderStrong}`,
               borderRadius: '6px',
               backgroundColor: BRAND.surface,
@@ -221,79 +254,86 @@ export function LoginPortal() {
           >
             {cuentas.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.nombre} — {c.rol === 'GESTOR' ? 'Gestor (Todas las clínicas)' : c.especialidadOrCargo}
+                {c.nombre} ({c.rol === 'GESTOR' ? 'Gestor' : c.especialidadOrCargo})
               </option>
             ))}
           </select>
         </label>
 
-        <label style={{ fontSize: '12px', fontWeight: 500 }}>
-          Clínica de trabajo
-          <select
-            value={clinicaId}
-            onChange={(e) => setClinicaId(e.target.value)}
-            disabled={!clinicasDisponibles.length}
+        <label style={{ fontSize: '12px', fontWeight: 500, color: BRAND.ink }}>
+          Contraseña
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              if (errorPass) setErrorPass(null);
+            }}
+            placeholder=""
+            autoComplete="current-password"
             style={{
               width: '100%',
               height: '38px',
               padding: '0 10px',
               marginTop: '6px',
               fontSize: '13px',
-              border: `1px solid ${BRAND.borderStrong}`,
+              color: BRAND.ink,
+              border: `1px solid ${errorPass ? '#dc2626' : BRAND.borderStrong}`,
               borderRadius: '6px',
               backgroundColor: BRAND.surface,
             }}
-          >
-            {clinicasDisponibles.map((cl) => (
-              <option key={cl.id} value={cl.id}>
-                {cl.codigo} · {cl.nombre}
-              </option>
-            ))}
-          </select>
+          />
         </label>
+
+        {errorPass && (
+          <div
+            style={{
+              backgroundColor: '#fef2f2',
+              border: '1px solid #fecaca',
+              color: '#991b1b',
+              borderRadius: '6px',
+              padding: '9px 12px',
+              fontSize: '12px',
+              fontWeight: 500,
+            }}
+          >
+            {errorPass}
+          </div>
+        )}
 
         <div
           style={{
             backgroundColor: BRAND.softBg,
             border: `1px solid ${BRAND.soft}`,
-            borderRadius: '8px',
-            padding: '12px',
+            borderRadius: '6px',
+            padding: '10px 12px',
             fontSize: '12px',
+            color: BRAND.ink,
           }}
         >
-          <div style={{ fontWeight: 600, color: BRAND.primaryDark }}>
-            Permisos asignados a {cuentaSeleccionada?.nombre}:
-          </div>
-          <div style={{ color: BRAND.ink, marginTop: '4px' }}>
-            <strong>Clínicas:</strong>{' '}
-            {cuentaSeleccionada?.rol === 'GESTOR'
-              ? 'Todas las clínicas'
-              : clinicasDisponibles.map((cl) => cl.nombre).join(', ') || 'Ninguna asignada aún'}
-          </div>
-          <div style={{ color: BRAND.ink, marginTop: '3px' }}>
-            <strong>Apartados del índice:</strong>{' '}
-            {cuentaSeleccionada?.seccionesPermitidas.join(', ') || 'Ninguno'}
-          </div>
+          {cuentaSeleccionada?.rol === 'GESTOR'
+            ? 'Acceso gestor: todas las clínicas y apartados habilitados.'
+            : `Clínicas asignadas: ${
+                clinicasDisponibles.map((cl) => cl.codigo).join(', ') || 'Ninguna'
+              }`}
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '4px' }}>
-          <button
-            type="submit"
-            style={{
-              height: '38px',
-              padding: '0 22px',
-              fontSize: '13px',
-              fontWeight: 600,
-              color: '#ffffff',
-              backgroundColor: BRAND.primary,
-              border: `1px solid ${BRAND.primaryDark}`,
-              borderRadius: '6px',
-              cursor: 'pointer',
-            }}
-          >
-            Entrar a mi panel →
-          </button>
-        </div>
+        <button
+          type="submit"
+          style={{
+            width: '100%',
+            height: '38px',
+            fontSize: '13px',
+            fontWeight: 600,
+            color: '#ffffff',
+            backgroundColor: BRAND.primary,
+            border: `1px solid ${BRAND.primaryDark}`,
+            borderRadius: '6px',
+            cursor: 'pointer',
+          }}
+        >
+          Entrar
+        </button>
       </form>
     </div>
   );
