@@ -65,14 +65,26 @@ const ESTADO_UI: Record<string, { label: string; dot: string }> = {
 };
 
 const DOC_COLORS = [
-  { bg: '#bddbe2', border: '#6ba8b5', text: '#0b3a40' },
-  { bg: '#d8ecee', border: '#7eb3ba', text: '#0d3b42' },
-  { bg: '#e6f2f4', border: '#92bec5', text: '#123e45' },
-  { bg: '#cfe5ea', border: '#5c9aa8', text: '#083136' },
+  { bg: '#e6f3f6', border: '#0e848d', text: '#094e54' },
+  { bg: '#d8ecee', border: '#4697a0', text: '#0b3a40' },
+  { bg: '#eef7f9', border: '#6ba8b5', text: '#0d3b42' },
+  { bg: '#cfe5ea', border: '#2e7d87', text: '#083136' },
 ];
 
 const HORAS = Array.from({ length: 24 }, (_, h) => h);
 const DIAS_SEMANA = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sa', 'Do'];
+
+const controlStyle: React.CSSProperties = {
+  height: '32px',
+  padding: '0 10px',
+  fontSize: '12px',
+  fontWeight: 500,
+  color: BRAND.ink,
+  backgroundColor: BRAND.surface,
+  border: `1px solid ${BRAND.borderStrong}`,
+  borderRadius: '6px',
+  outline: 'none',
+};
 
 function dStr(d: Date) {
   return (
@@ -109,7 +121,7 @@ function buildMonthDays(baseIso: string) {
     });
   }
   return {
-    title: ref.toLocaleDateString('es-ES', { month: 'short', year: 'numeric' }),
+    title: ref.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' }),
     days: list,
   };
 }
@@ -259,7 +271,7 @@ export default function AgendaPage() {
     docs.forEach((d, idx) => {
       map[d.id] = DOC_COLORS[idx % DOC_COLORS.length];
     });
-    map['NONE'] = { bg: '#bddbe2', border: '#6ba8b5', text: '#0b3a40' };
+    map['NONE'] = { bg: '#eef7f9', border: '#0e848d', text: '#094e54' };
     return map;
   }, [docs]);
 
@@ -380,7 +392,8 @@ export default function AgendaPage() {
         color: BRAND.ink,
         backgroundColor: BRAND.surface,
         border: `1px solid ${BRAND.border}`,
-        borderRadius: '6px',
+        borderRadius: '8px',
+        boxShadow: '0 2px 10px rgba(14, 132, 141, 0.05)',
         overflow: 'hidden',
       }}
     >
@@ -390,38 +403,44 @@ export default function AgendaPage() {
           flexWrap: 'wrap',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: '8px',
-          padding: '8px 12px',
-          backgroundColor: BRAND.softBg,
+          gap: '10px',
+          padding: '12px 16px',
+          backgroundColor: BRAND.surface,
           borderBottom: `1px solid ${BRAND.border}`,
         }}
       >
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
-          <span
-            style={{
-              fontSize: '16px',
-              fontWeight: 500,
-              letterSpacing: '0.8px',
-              color: BRAND.primary,
-              marginRight: '4px',
-            }}
-          >
-            AGENDA
-          </span>
+          <div style={{ marginRight: '8px' }}>
+            <div
+              style={{
+                fontSize: '10px',
+                fontWeight: 500,
+                letterSpacing: '2.2px',
+                textTransform: 'uppercase',
+                color: BRAND.muted,
+                lineHeight: 1.1,
+              }}
+            >
+              GESTIÓN CLÍNICA
+            </div>
+            <div
+              style={{
+                fontSize: '18px',
+                fontWeight: 500,
+                letterSpacing: '0.6px',
+                color: BRAND.primary,
+                lineHeight: 1.2,
+              }}
+            >
+              Agenda de Citas
+            </div>
+          </div>
 
           <select
             value={fEsp}
             onChange={(e) => setFEsp(e.target.value)}
             aria-label="Tipo"
-            style={{
-              height: '28px',
-              padding: '0 8px',
-              fontSize: '11px',
-              color: BRAND.ink,
-              backgroundColor: BRAND.surface,
-              border: `1px solid ${BRAND.borderStrong}`,
-              borderRadius: '4px',
-            }}
+            style={controlStyle}
           >
             <option value="ALL">Consulta</option>
             <option value="Revisión">Revisión</option>
@@ -433,15 +452,7 @@ export default function AgendaPage() {
             value={vista}
             onChange={(e) => setVista(e.target.value as 'VISTA_5_DIAS' | 'VISTA_DIA')}
             aria-label="Vista"
-            style={{
-              height: '28px',
-              padding: '0 8px',
-              fontSize: '11px',
-              color: BRAND.ink,
-              backgroundColor: BRAND.surface,
-              border: `1px solid ${BRAND.borderStrong}`,
-              borderRadius: '4px',
-            }}
+            style={controlStyle}
           >
             <option value="VISTA_5_DIAS">Agenda (5 días)</option>
             <option value="VISTA_DIA">Agenda (Día)</option>
@@ -451,15 +462,7 @@ export default function AgendaPage() {
             value={stepMin}
             onChange={(e) => setStepMin(Number(e.target.value) as 5 | 15 | 30)}
             aria-label="Intervalo"
-            style={{
-              height: '28px',
-              padding: '0 8px',
-              fontSize: '11px',
-              color: BRAND.ink,
-              backgroundColor: BRAND.surface,
-              border: `1px solid ${BRAND.borderStrong}`,
-              borderRadius: '4px',
-            }}
+            style={controlStyle}
           >
             <option value={5}>5 min. vis.</option>
             <option value={15}>15 min. vis.</option>
@@ -471,7 +474,7 @@ export default function AgendaPage() {
               display: 'inline-flex',
               flexDirection: 'row',
               alignItems: 'center',
-              gap: '4px',
+              gap: '5px',
               margin: 0,
               fontSize: '11px',
               fontWeight: 500,
@@ -487,15 +490,7 @@ export default function AgendaPage() {
                 if (nh0 >= horaFin) setHoraFin(Math.min(24, nh0 + 1));
               }}
               aria-label="Hora inicio"
-              style={{
-                height: '28px',
-                padding: '0 6px',
-                fontSize: '11px',
-                color: BRAND.ink,
-                backgroundColor: BRAND.surface,
-                border: `1px solid ${BRAND.borderStrong}`,
-                borderRadius: '4px',
-              }}
+              style={controlStyle}
             >
               {HORAS.filter((h) => h < 23).map((h) => (
                 <option key={h} value={h}>
@@ -512,15 +507,7 @@ export default function AgendaPage() {
                 if (nh1 <= horaInicio) setHoraInicio(Math.max(0, nh1 - 1));
               }}
               aria-label="Hora fin"
-              style={{
-                height: '28px',
-                padding: '0 6px',
-                fontSize: '11px',
-                color: BRAND.ink,
-                backgroundColor: BRAND.surface,
-                border: `1px solid ${BRAND.borderStrong}`,
-                borderRadius: '4px',
-              }}
+              style={controlStyle}
             >
               {HORAS.filter((h) => h > horaInicio).map((h) => (
                 <option key={h} value={h}>
@@ -535,15 +522,7 @@ export default function AgendaPage() {
             value={fEst}
             onChange={(e) => setFEst(e.target.value)}
             aria-label="Estado"
-            style={{
-              height: '28px',
-              padding: '0 8px',
-              fontSize: '11px',
-              color: BRAND.ink,
-              backgroundColor: BRAND.surface,
-              border: `1px solid ${BRAND.borderStrong}`,
-              borderRadius: '4px',
-            }}
+            style={controlStyle}
           >
             <option value="ALL">Todos los estados</option>
             {ESTADOS.map((st) => (
@@ -554,10 +533,10 @@ export default function AgendaPage() {
           </select>
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
           {cargando && (
-            <span style={{ fontSize: '11px', color: BRAND.muted, marginRight: '4px' }}>
-              Cargando...
+            <span style={{ fontSize: '11px', color: BRAND.primary, fontWeight: 500 }}>
+              Actualizando...
             </span>
           )}
 
@@ -566,30 +545,17 @@ export default function AgendaPage() {
             value={fFecha}
             onChange={(e) => setFFecha(e.target.value)}
             aria-label="Fecha"
-            style={{
-              height: '28px',
-              padding: '0 8px',
-              border: `1px solid ${BRAND.borderStrong}`,
-              borderRadius: '4px',
-              fontSize: '11px',
-              fontWeight: 500,
-              color: BRAND.ink,
-              backgroundColor: BRAND.surface,
-            }}
+            style={controlStyle}
           />
 
           <button
             type="button"
             onClick={() => setFFecha(dStr(new Date()))}
             style={{
-              height: '28px',
-              padding: '0 10px',
-              fontSize: '11px',
-              fontWeight: 500,
-              backgroundColor: BRAND.surface,
-              color: BRAND.ink,
-              border: `1px solid ${BRAND.borderStrong}`,
-              borderRadius: '4px',
+              ...controlStyle,
+              backgroundColor: BRAND.softBg,
+              borderColor: BRAND.soft,
+              color: BRAND.primaryDark,
               cursor: 'pointer',
             }}
           >
@@ -602,14 +568,7 @@ export default function AgendaPage() {
               setVista((v) => (v === 'VISTA_5_DIAS' ? 'VISTA_DIA' : 'VISTA_5_DIAS'))
             }
             style={{
-              height: '28px',
-              padding: '0 10px',
-              fontSize: '11px',
-              fontWeight: 500,
-              backgroundColor: BRAND.surface,
-              color: BRAND.ink,
-              border: `1px solid ${BRAND.borderStrong}`,
-              borderRadius: '4px',
+              ...controlStyle,
               cursor: 'pointer',
             }}
           >
@@ -620,14 +579,14 @@ export default function AgendaPage() {
             type="button"
             onClick={() => openNew()}
             style={{
-              height: '28px',
-              padding: '0 12px',
-              fontSize: '11px',
+              height: '32px',
+              padding: '0 14px',
+              fontSize: '12px',
               fontWeight: 500,
               color: '#ffffff',
               backgroundColor: BRAND.primary,
               border: `1px solid ${BRAND.primaryDark}`,
-              borderRadius: '4px',
+              borderRadius: '6px',
               cursor: 'pointer',
             }}
           >
@@ -639,8 +598,8 @@ export default function AgendaPage() {
       {msg && (
         <div
           style={{
-            padding: '6px 12px',
-            fontSize: '11px',
+            padding: '8px 16px',
+            fontSize: '12px',
             fontWeight: 500,
             backgroundColor: msg.ok ? BRAND.softBg : '#fef2f2',
             color: msg.ok ? BRAND.primaryDark : '#991b1b',
@@ -654,14 +613,15 @@ export default function AgendaPage() {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: sel ? '210px 1fr 270px' : '210px 1fr',
+          gridTemplateColumns: sel ? '224px 1fr 280px' : '224px 1fr',
           alignItems: 'start',
           minHeight: '640px',
+          backgroundColor: BRAND.panelBg,
         }}
       >
         <aside
           style={{
-            padding: '8px',
+            padding: '12px',
             backgroundColor: BRAND.panelBg,
             borderRight: `1px solid ${BRAND.border}`,
           }}
@@ -670,8 +630,8 @@ export default function AgendaPage() {
             style={{
               backgroundColor: BRAND.surface,
               border: `1px solid ${BRAND.border}`,
-              borderRadius: '4px',
-              marginBottom: '8px',
+              borderRadius: '8px',
+              marginBottom: '10px',
               overflow: 'hidden',
             }}
           >
@@ -680,10 +640,10 @@ export default function AgendaPage() {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                padding: '5px 6px',
+                padding: '7px 8px',
                 backgroundColor: BRAND.softBg,
                 borderBottom: `1px solid ${BRAND.border}`,
-                fontSize: '11px',
+                fontSize: '12px',
                 fontWeight: 600,
                 color: BRAND.primary,
                 textTransform: 'capitalize',
@@ -700,9 +660,8 @@ export default function AgendaPage() {
                 fontSize: '10px',
                 fontWeight: 600,
                 color: BRAND.muted,
-                padding: '3px 2px',
+                padding: '5px 4px',
                 borderBottom: `1px solid ${BRAND.border}`,
-                backgroundColor: BRAND.panelBg,
               }}
             >
               {DIAS_SEMANA.map((d) => (
@@ -714,10 +673,10 @@ export default function AgendaPage() {
               style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(7, 1fr)',
-                gap: '1px',
-                padding: '3px 2px',
+                gap: '2px',
+                padding: '5px 4px',
                 textAlign: 'center',
-                fontSize: '10px',
+                fontSize: '11px',
               }}
             >
               {monthGrid.days.map((item) => {
@@ -729,13 +688,13 @@ export default function AgendaPage() {
                     type="button"
                     onClick={() => setFFecha(item.iso)}
                     style={{
-                      height: '20px',
+                      height: '24px',
                       width: '100%',
                       padding: 0,
                       border: 'none',
-                      borderRadius: '3px',
+                      borderRadius: '5px',
                       cursor: 'pointer',
-                      fontSize: '10px',
+                      fontSize: '11px',
                       fontWeight: isSel || isToday ? 600 : 400,
                       backgroundColor: isSel
                         ? BRAND.primary
@@ -756,8 +715,8 @@ export default function AgendaPage() {
             style={{
               backgroundColor: BRAND.surface,
               border: `1px solid ${BRAND.border}`,
-              borderRadius: '4px',
-              marginBottom: '8px',
+              borderRadius: '8px',
+              marginBottom: '10px',
               overflow: 'hidden',
             }}
           >
@@ -769,7 +728,7 @@ export default function AgendaPage() {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                padding: '6px 8px',
+                padding: '7px 10px',
                 backgroundColor: BRAND.softBg,
                 color: BRAND.primary,
                 border: 'none',
@@ -784,17 +743,17 @@ export default function AgendaPage() {
             </button>
 
             {openGroups.prof && (
-              <div style={{ padding: '6px 8px' }}>
+              <div style={{ padding: '8px 10px' }}>
                 <label
                   style={{
                     display: 'flex',
                     flexDirection: 'row',
                     alignItems: 'center',
                     justifyContent: 'flex-end',
-                    gap: '4px',
+                    gap: '5px',
                     fontSize: '10px',
                     color: BRAND.muted,
-                    marginBottom: '6px',
+                    marginBottom: '7px',
                     cursor: 'pointer',
                   }}
                 >
@@ -803,7 +762,7 @@ export default function AgendaPage() {
                     type="checkbox"
                     checked={recordarSel}
                     onChange={(e) => setRecordarSel(e.target.checked)}
-                    style={{ margin: 0, width: '13px', height: '13px' }}
+                    style={{ margin: 0, width: '13px', height: '13px', accentColor: BRAND.primary }}
                   />
                 </label>
 
@@ -819,7 +778,7 @@ export default function AgendaPage() {
                         alignItems: 'center',
                         gap: '6px',
                         fontSize: '11px',
-                        padding: '2px 0',
+                        padding: '3px 0',
                         margin: 0,
                         cursor: 'pointer',
                       }}
@@ -828,12 +787,12 @@ export default function AgendaPage() {
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleDoc(d.id)}
-                        style={{ margin: 0, width: '13px', height: '13px' }}
+                        style={{ margin: 0, width: '13px', height: '13px', accentColor: BRAND.primary }}
                       />
                       <span
                         style={{
-                          width: '11px',
-                          height: '11px',
+                          width: '10px',
+                          height: '10px',
                           flexShrink: 0,
                           backgroundColor: pal.bg,
                           border: '1px solid ' + pal.border,
@@ -853,7 +812,7 @@ export default function AgendaPage() {
                   );
                 })}
                 {!docs.length && (
-                  <div style={{ fontSize: '10px', color: BRAND.muted }}>Sin profesionales</div>
+                  <div style={{ fontSize: '11px', color: BRAND.muted }}>Sin profesionales</div>
                 )}
               </div>
             )}
@@ -863,8 +822,8 @@ export default function AgendaPage() {
             style={{
               backgroundColor: BRAND.surface,
               border: `1px solid ${BRAND.border}`,
-              borderRadius: '4px',
-              marginBottom: '8px',
+              borderRadius: '8px',
+              marginBottom: '10px',
               overflow: 'hidden',
             }}
           >
@@ -876,7 +835,7 @@ export default function AgendaPage() {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                padding: '6px 8px',
+                padding: '7px 10px',
                 backgroundColor: BRAND.softBg,
                 color: BRAND.primary,
                 border: 'none',
@@ -890,7 +849,7 @@ export default function AgendaPage() {
               <span>{openGroups.esp ? '▾' : '▸'}</span>
             </button>
             {openGroups.esp && (
-              <div style={{ padding: '5px' }}>
+              <div style={{ padding: '6px' }}>
                 {['ALL', 'Revisión', 'Urgencia', 'Endodoncia', 'Estética'].map((esp) => (
                   <button
                     key={esp}
@@ -900,11 +859,12 @@ export default function AgendaPage() {
                       display: 'block',
                       width: '100%',
                       textAlign: 'left',
-                      padding: '4px 6px',
+                      padding: '5px 8px',
                       height: 'auto',
                       border: 'none',
-                      borderRadius: '3px',
+                      borderRadius: '5px',
                       fontSize: '11px',
+                      fontWeight: fEsp === esp ? 600 : 400,
                       cursor: 'pointer',
                       backgroundColor: fEsp === esp ? BRAND.primary : 'transparent',
                       color: fEsp === esp ? '#ffffff' : BRAND.ink,
@@ -921,7 +881,7 @@ export default function AgendaPage() {
             style={{
               backgroundColor: BRAND.surface,
               border: `1px solid ${BRAND.border}`,
-              borderRadius: '4px',
+              borderRadius: '8px',
               overflow: 'hidden',
             }}
           >
@@ -933,7 +893,7 @@ export default function AgendaPage() {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                padding: '6px 8px',
+                padding: '7px 10px',
                 backgroundColor: BRAND.softBg,
                 color: BRAND.primary,
                 border: 'none',
@@ -947,7 +907,7 @@ export default function AgendaPage() {
               <span>{openGroups.desp ? '▾' : '▸'}</span>
             </button>
             {openGroups.desp && (
-              <div style={{ padding: '5px' }}>
+              <div style={{ padding: '6px' }}>
                 <button
                   type="button"
                   onClick={() => setFSillon('ALL')}
@@ -955,11 +915,12 @@ export default function AgendaPage() {
                     display: 'block',
                     width: '100%',
                     textAlign: 'left',
-                    padding: '4px 6px',
+                    padding: '5px 8px',
                     height: 'auto',
                     border: 'none',
-                    borderRadius: '3px',
+                    borderRadius: '5px',
                     fontSize: '11px',
+                    fontWeight: fSillon === 'ALL' ? 600 : 400,
                     cursor: 'pointer',
                     backgroundColor: fSillon === 'ALL' ? BRAND.primary : 'transparent',
                     color: fSillon === 'ALL' ? '#ffffff' : BRAND.ink,
@@ -976,11 +937,12 @@ export default function AgendaPage() {
                       display: 'block',
                       width: '100%',
                       textAlign: 'left',
-                      padding: '4px 6px',
+                      padding: '5px 8px',
                       height: 'auto',
                       border: 'none',
-                      borderRadius: '3px',
+                      borderRadius: '5px',
                       fontSize: '11px',
+                      fontWeight: fSillon === s.id ? 600 : 400,
                       cursor: 'pointer',
                       backgroundColor: fSillon === s.id ? BRAND.primary : 'transparent',
                       color: fSillon === s.id ? '#ffffff' : BRAND.ink,
@@ -993,8 +955,8 @@ export default function AgendaPage() {
             )}
           </div>
         </aside>
-<main style={{ padding: '8px', backgroundColor: BRAND.surface, overflowX: 'auto' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <main style={{ padding: '12px', backgroundColor: BRAND.surface, overflowX: 'auto' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             {visibleDocs.map((prof) => {
               const pal = docColorMap[prof.id] || DOC_COLORS[0];
               const profCitas = citasFiltradas.filter((c) =>
@@ -1020,15 +982,16 @@ export default function AgendaPage() {
                       },
                     ];
 
-              const colTemplate = '58px repeat(' + cols.length + ', minmax(150px, 1fr))';
+              const colTemplate = '60px repeat(' + cols.length + ', minmax(150px, 1fr))';
 
               return (
                 <div
                   key={prof.id}
                   style={{
                     minWidth: '760px',
-                    border: `1px solid ${BRAND.borderStrong}`,
-                    borderRadius: '4px',
+                    border: `1px solid ${BRAND.border}`,
+                    borderRadius: '8px',
+                    backgroundColor: BRAND.surface,
                     overflow: 'hidden',
                   }}
                 >
@@ -1036,24 +999,28 @@ export default function AgendaPage() {
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '6px',
-                      padding: '5px 8px',
+                      justifyContent: 'space-between',
+                      padding: '7px 12px',
                       backgroundColor: BRAND.softBg,
-                      borderBottom: `1px solid ${BRAND.borderStrong}`,
+                      borderBottom: `1px solid ${BRAND.border}`,
                     }}
                   >
-                    <span
-                      style={{
-                        width: '12px',
-                        height: '12px',
-                        backgroundColor: pal.bg,
-                        border: '1px solid ' + pal.border,
-                        borderRadius: '2px',
-                        display: 'inline-block',
-                      }}
-                    />
-                    <span style={{ fontWeight: 600, fontSize: '12px', color: BRAND.primary }}>
-                      {prof.label}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span
+                        style={{
+                          width: '10px',
+                          height: '10px',
+                          backgroundColor: pal.border,
+                          borderRadius: '999px',
+                          display: 'inline-block',
+                        }}
+                      />
+                      <span style={{ fontWeight: 600, fontSize: '12px', color: BRAND.primary }}>
+                        {prof.label}
+                      </span>
+                    </div>
+                    <span style={{ fontSize: '11px', color: BRAND.muted }}>
+                      {profCitas.length} {profCitas.length === 1 ? 'cita' : 'citas'}
                     </span>
                   </div>
 
@@ -1062,17 +1029,19 @@ export default function AgendaPage() {
                       display: 'grid',
                       gridTemplateColumns: colTemplate,
                       backgroundColor: BRAND.panelBg,
-                      borderBottom: `1px solid ${BRAND.borderStrong}`,
+                      borderBottom: `1px solid ${BRAND.border}`,
                     }}
                   >
                     <div
                       style={{
-                        padding: '5px 4px',
+                        padding: '6px 4px',
                         textAlign: 'center',
                         fontSize: '10px',
                         fontWeight: 600,
+                        letterSpacing: '0.5px',
+                        textTransform: 'uppercase',
                         color: BRAND.muted,
-                        borderRight: `1px solid ${BRAND.borderStrong}`,
+                        borderRight: `1px solid ${BRAND.border}`,
                       }}
                     >
                       Hora
@@ -1081,14 +1050,14 @@ export default function AgendaPage() {
                       <div
                         key={col.key}
                         style={{
-                          padding: '5px 6px',
+                          padding: '6px 8px',
                           textAlign: 'center',
                           fontSize: '11px',
                           fontWeight: 600,
                           color: BRAND.ink,
                           textTransform: 'capitalize',
                           borderRight:
-                            i < cols.length - 1 ? `1px solid ${BRAND.borderStrong}` : 'none',
+                            i < cols.length - 1 ? `1px solid ${BRAND.border}` : 'none',
                         }}
                       >
                         {col.title}
@@ -1099,8 +1068,8 @@ export default function AgendaPage() {
                   <div
                     style={{
                       position: 'relative',
-                      height: gridHeight + 10 + 'px',
-                      paddingTop: '6px',
+                      height: gridHeight + 12 + 'px',
+                      paddingTop: '8px',
                       display: 'grid',
                       gridTemplateColumns: colTemplate,
                     }}
@@ -1117,7 +1086,7 @@ export default function AgendaPage() {
                           key={s.m}
                           style={{
                             position: 'absolute',
-                            top: 6 + s.m * pxPerMin + 'px',
+                            top: 8 + s.m * pxPerMin + 'px',
                             left: 0,
                             right: 0,
                             borderTop: s.isHour
@@ -1129,12 +1098,12 @@ export default function AgendaPage() {
                         >
                           <span
                             style={{
-                              width: '58px',
-                              paddingLeft: '6px',
+                              width: '60px',
+                              paddingLeft: '8px',
                               fontSize: '10px',
-                              color: s.isHour ? BRAND.ink : BRAND.muted,
+                              color: s.isHour ? BRAND.primary : BRAND.muted,
                               fontWeight: s.isHour ? 600 : 400,
-                              transform: 'translateY(2px)',
+                              transform: 'translateY(3px)',
                             }}
                           >
                             {s.showLabel ? s.lbl : ''}
@@ -1143,7 +1112,7 @@ export default function AgendaPage() {
                       ))}
                     </div>
 
-                    <div style={{ borderRight: `1px solid ${BRAND.borderStrong}` }} />
+                    <div style={{ borderRight: `1px solid ${BRAND.border}` }} />
 
                     {cols.map((col, idxCol) => {
                       const dayCitas = profCitas.filter(col.match);
@@ -1152,7 +1121,7 @@ export default function AgendaPage() {
                           key={col.key}
                           onClick={(e) => {
                             const rect = e.currentTarget.getBoundingClientRect();
-                            const relY = Math.max(0, e.clientY - rect.top - 6);
+                            const relY = Math.max(0, e.clientY - rect.top - 8);
                             const minsFromStart =
                               Math.floor(relY / pxPerMin / stepMin) * stepMin;
                             const absMin = horaInicio * 60 + minsFromStart;
@@ -1164,9 +1133,7 @@ export default function AgendaPage() {
                           style={{
                             position: 'relative',
                             borderRight:
-                              idxCol < cols.length - 1
-                                ? `1px solid ${BRAND.borderStrong}`
-                                : 'none',
+                              idxCol < cols.length - 1 ? `1px solid ${BRAND.border}` : 'none',
                             cursor: 'pointer',
                           }}
                         >
@@ -1176,9 +1143,9 @@ export default function AgendaPage() {
                               startDt.getHours() * 60 +
                               startDt.getMinutes() -
                               horaInicio * 60;
-                            const topPx = 6 + startMins * pxPerMin;
+                            const topPx = 8 + startMins * pxPerMin;
                             const heightPx = Math.max(
-                              20,
+                              22,
                               (c.duracionMinutos || 15) * pxPerMin
                             );
                             const stUi = ESTADO_UI[c.estado] || {
@@ -1197,15 +1164,16 @@ export default function AgendaPage() {
                                 style={{
                                   position: 'absolute',
                                   top: topPx + 'px',
-                                  left: '3px',
-                                  right: '3px',
+                                  left: '4px',
+                                  right: '4px',
                                   height: heightPx + 'px',
-                                  padding: '3px 6px',
+                                  padding: '4px 7px',
                                   textAlign: 'left',
                                   backgroundColor: pal.bg,
                                   color: pal.text,
-                                  border: '1px solid ' + pal.border,
-                                  borderRadius: '3px',
+                                  border: `1px solid ${pal.border}`,
+                                  borderLeft: `3px solid ${BRAND.primary}`,
+                                  borderRadius: '5px',
                                   fontSize: '11px',
                                   lineHeight: 1.25,
                                   overflow: 'hidden',
@@ -1226,7 +1194,7 @@ export default function AgendaPage() {
                                 <div
                                   style={{
                                     fontSize: '10px',
-                                    opacity: 0.9,
+                                    color: BRAND.muted,
                                     whiteSpace: 'nowrap',
                                     overflow: 'hidden',
                                     textOverflow: 'ellipsis',
@@ -1250,8 +1218,8 @@ export default function AgendaPage() {
         {sel && (
           <aside
             style={{
-              padding: '10px',
-              backgroundColor: BRAND.panelBg,
+              padding: '12px',
+              backgroundColor: BRAND.surface,
               borderLeft: `1px solid ${BRAND.border}`,
             }}
           >
@@ -1260,7 +1228,9 @@ export default function AgendaPage() {
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
-                marginBottom: '8px',
+                paddingBottom: '8px',
+                marginBottom: '10px',
+                borderBottom: `1px solid ${BRAND.border}`,
               }}
             >
               <strong style={{ fontSize: '13px', color: BRAND.primary }}>Detalle de cita</strong>
@@ -1268,13 +1238,13 @@ export default function AgendaPage() {
                 type="button"
                 onClick={() => setSel(null)}
                 style={{
-                  height: '24px',
-                  padding: '0 8px',
+                  height: '26px',
+                  padding: '0 9px',
                   fontSize: '11px',
-                  backgroundColor: BRAND.surface,
+                  backgroundColor: BRAND.panelBg,
                   color: BRAND.ink,
                   border: `1px solid ${BRAND.borderStrong}`,
-                  borderRadius: '4px',
+                  borderRadius: '5px',
                   cursor: 'pointer',
                 }}
               >
@@ -1282,7 +1252,7 @@ export default function AgendaPage() {
               </button>
             </div>
 
-            <div style={{ marginBottom: '8px', fontSize: '12px' }}>
+            <div style={{ marginBottom: '10px', fontSize: '12px', lineHeight: 1.5 }}>
               <div>
                 <strong>Paciente:</strong> {sel.paciente.nombre} {sel.paciente.apellidos}
               </div>
@@ -1303,23 +1273,24 @@ export default function AgendaPage() {
             </div>
 
             <div style={{ marginTop: '10px' }}>
-              <div style={{ fontSize: '11px', fontWeight: 600, marginBottom: '4px' }}>
+              <div style={{ fontSize: '11px', fontWeight: 600, color: BRAND.muted, marginBottom: '6px' }}>
                 Cambiar estado:
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
                 {ESTADOS.map((st) => (
                   <button
                     key={st}
                     type="button"
                     onClick={() => onStatus(sel.id, st)}
                     style={{
-                      height: '24px',
-                      padding: '0 7px',
+                      height: '26px',
+                      padding: '0 8px',
                       fontSize: '10px',
-                      backgroundColor: sel.estado === st ? BRAND.primary : BRAND.surface,
+                      fontWeight: 500,
+                      backgroundColor: sel.estado === st ? BRAND.primary : BRAND.panelBg,
                       color: sel.estado === st ? '#ffffff' : BRAND.ink,
                       border: `1px solid ${BRAND.borderStrong}`,
-                      borderRadius: '3px',
+                      borderRadius: '5px',
                       cursor: 'pointer',
                     }}
                   >
@@ -1352,19 +1323,20 @@ export default function AgendaPage() {
               backgroundColor: BRAND.surface,
               borderRadius: '8px',
               border: `1px solid ${BRAND.borderStrong}`,
-              padding: '16px',
+              padding: '18px',
+              boxShadow: '0 12px 30px rgba(0, 0, 0, 0.12)',
             }}
           >
-            <h3 style={{ margin: '0 0 12px', fontSize: '15px', color: BRAND.primary }}>
+            <h3 style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: 600, color: BRAND.primary }}>
               Nueva cita
             </h3>
             <form
               onSubmit={onCreate}
               style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}
             >
-              <label style={{ margin: 0 }}>
+              <label style={{ margin: 0, fontSize: '12px', fontWeight: 500 }}>
                 Paciente
-                <select value={pacId} onChange={(e) => setPacId(e.target.value)} required>
+                <select value={pacId} onChange={(e) => setPacId(e.target.value)} required style={{ ...controlStyle, width: '100%', marginTop: '4px' }}>
                   {pacs.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.label}
@@ -1373,9 +1345,9 @@ export default function AgendaPage() {
                 </select>
               </label>
 
-              <label style={{ margin: 0 }}>
+              <label style={{ margin: 0, fontSize: '12px', fontWeight: 500 }}>
                 Profesional
-                <select value={docId} onChange={(e) => setDocId(e.target.value)}>
+                <select value={docId} onChange={(e) => setDocId(e.target.value)} style={{ ...controlStyle, width: '100%', marginTop: '4px' }}>
                   <option value="">Sin asignar</option>
                   {docs.map((d) => (
                     <option key={d.id} value={d.id}>
@@ -1385,9 +1357,9 @@ export default function AgendaPage() {
                 </select>
               </label>
 
-              <label style={{ margin: 0 }}>
+              <label style={{ margin: 0, fontSize: '12px', fontWeight: 500 }}>
                 Despacho / Sillón
-                <select value={silId} onChange={(e) => setSilId(e.target.value)}>
+                <select value={silId} onChange={(e) => setSilId(e.target.value)} style={{ ...controlStyle, width: '100%', marginTop: '4px' }}>
                   <option value="">Sin asignar</option>
                   {sils.map((s) => (
                     <option key={s.id} value={s.id}>
@@ -1397,17 +1369,18 @@ export default function AgendaPage() {
                 </select>
               </label>
 
-              <label style={{ margin: 0 }}>
+              <label style={{ margin: 0, fontSize: '12px', fontWeight: 500 }}>
                 Fecha y hora inicio
                 <input
                   type="datetime-local"
                   value={ini}
                   onChange={(e) => setIni(e.target.value)}
                   required
+                  style={{ ...controlStyle, width: '100%', marginTop: '4px' }}
                 />
               </label>
 
-              <label style={{ margin: 0 }}>
+              <label style={{ margin: 0, fontSize: '12px', fontWeight: 500 }}>
                 Duración (minutos)
                 <input
                   type="number"
@@ -1416,10 +1389,11 @@ export default function AgendaPage() {
                   value={dur}
                   onChange={(e) => setDur(Number(e.target.value))}
                   required
+                  style={{ ...controlStyle, width: '100%', marginTop: '4px' }}
                 />
               </label>
 
-              <label style={{ margin: 0 }}>
+              <label style={{ margin: 0, fontSize: '12px', fontWeight: 500 }}>
                 Motivo
                 <input
                   type="text"
@@ -1427,6 +1401,7 @@ export default function AgendaPage() {
                   onChange={(e) => setMot(e.target.value)}
                   placeholder="Ej. Revisión, Endodoncia..."
                   required
+                  style={{ ...controlStyle, width: '100%', marginTop: '4px' }}
                 />
               </label>
 
@@ -1435,13 +1410,17 @@ export default function AgendaPage() {
                   display: 'flex',
                   flexDirection: 'row',
                   alignItems: 'center',
+                  gap: '6px',
                   margin: 0,
+                  fontSize: '12px',
+                  cursor: 'pointer',
                 }}
               >
                 <input
                   type="checkbox"
                   checked={tet}
                   onChange={(e) => setTet(e.target.checked)}
+                  style={{ accentColor: BRAND.primary }}
                 />
                 <span>Revisión / retoque</span>
               </label>
@@ -1458,9 +1437,10 @@ export default function AgendaPage() {
                   type="button"
                   onClick={() => setModalOpen(false)}
                   style={{
+                    ...controlStyle,
                     backgroundColor: BRAND.panelBg,
                     color: BRAND.ink,
-                    border: `1px solid ${BRAND.borderStrong}`,
+                    cursor: 'pointer',
                   }}
                 >
                   Cancelar
@@ -1469,9 +1449,15 @@ export default function AgendaPage() {
                   type="submit"
                   disabled={sav}
                   style={{
+                    height: '32px',
+                    padding: '0 14px',
+                    fontSize: '12px',
+                    fontWeight: 500,
                     backgroundColor: BRAND.primary,
                     color: '#ffffff',
                     border: `1px solid ${BRAND.primaryDark}`,
+                    borderRadius: '6px',
+                    cursor: 'pointer',
                   }}
                 >
                   {sav ? 'Guardando...' : 'Guardar cita'}
