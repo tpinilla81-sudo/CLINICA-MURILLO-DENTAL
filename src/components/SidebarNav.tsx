@@ -24,13 +24,12 @@ interface SesionActiva {
   clinicaId: string;
 }
 
-const SECCION_LINKS: {
+const SECCION_LINKS_PROFESIONAL: {
   seccion: SeccionIndice;
   href: string;
   label: string;
   tag: string | null;
 }[] = [
-  { seccion: 'clinicas', href: '/clinicas', label: 'Clínicas', tag: 'Sedes' },
   { seccion: 'agenda', href: '/agenda', label: 'Agenda', tag: 'Citas' },
   { seccion: 'pacientes', href: '/pacientes', label: 'Pacientes', tag: null },
   { seccion: 'presupuestos', href: '/presupuestos', label: 'Presupuestos', tag: null },
@@ -118,18 +117,21 @@ export function SidebarNav() {
     [cuentas, sesion.cuentaId]
   );
 
+  const esGestor = cuentaActual?.rol === 'GESTOR';
+
   const clinicasPermitidas = useMemo(() => {
-    if (!cuentaActual || cuentaActual.rol === 'GESTOR') return clinicas;
+    if (!cuentaActual || esGestor) return clinicas;
     return clinicas.filter((cl) => cuentaActual.clinicasPermitidas.includes(cl.id));
-  }, [clinicas, cuentaActual]);
+  }, [clinicas, cuentaActual, esGestor]);
 
   const navItems = useMemo(() => {
-    return SECCION_LINKS.filter(
-      (sec) =>
-        cuentaActual?.rol === 'GESTOR' ||
-        cuentaActual?.seccionesPermitidas.includes(sec.seccion)
+    if (esGestor) {
+      return [{ href: '/clinicas', label: 'Clínicas', tag: 'Sedes' }];
+    }
+    return SECCION_LINKS_PROFESIONAL.filter((sec) =>
+      cuentaActual?.seccionesPermitidas.includes(sec.seccion)
     );
-  }, [cuentaActual]);
+  }, [cuentaActual, esGestor]);
 
   if (pathname === '/') {
     return null;
@@ -236,14 +238,12 @@ export function SidebarNav() {
           >
             <div
               style={{
-                fontSize: '10px',
+                fontSize: '11px',
                 fontWeight: 600,
                 color: '#0e848d',
-                textTransform: 'uppercase',
-                marginBottom: '2px',
               }}
             >
-              {sesion.nombre} · {cuentaActual?.rol === 'GESTOR' ? 'Gestor' : 'Profesional'}
+              {sesion.nombre}
             </div>
             <div
               style={{
@@ -251,37 +251,53 @@ export function SidebarNav() {
                 fontWeight: 600,
                 color: '#6b7280',
                 textTransform: 'uppercase',
-                marginTop: '6px',
-                marginBottom: '3px',
+                marginTop: '2px',
               }}
             >
-              Clínica activa
+              {esGestor ? 'Gestor · Administración de clínicas' : 'Profesional'}
             </div>
-            <select
-              aria-label="Seleccionar clínica activa"
-              value={activaId}
-              onChange={(e) => onChangeClinica(e.target.value)}
-              style={{
-                width: '100%',
-                height: '30px',
-                padding: '0 6px',
-                fontSize: '11px',
-                fontWeight: 500,
-                backgroundColor: '#ffffff',
-                border: '1px solid #b6cbd1',
-                borderRadius: '5px',
-              }}
-            >
-              {clinicasPermitidas.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.codigo} · {c.nombre.replace('Clínica Dental Dr. Pablo Murillo — ', '')}
-                </option>
-              ))}
-            </select>
+
+            {!esGestor && (
+              <>
+                <div
+                  style={{
+                    fontSize: '10px',
+                    fontWeight: 600,
+                    color: '#6b7280',
+                    textTransform: 'uppercase',
+                    marginTop: '8px',
+                    marginBottom: '3px',
+                  }}
+                >
+                  Clínica activa
+                </div>
+                <select
+                  aria-label="Seleccionar clínica activa"
+                  value={activaId}
+                  onChange={(e) => onChangeClinica(e.target.value)}
+                  style={{
+                    width: '100%',
+                    height: '30px',
+                    padding: '0 6px',
+                    fontSize: '11px',
+                    fontWeight: 500,
+                    backgroundColor: '#ffffff',
+                    border: '1px solid #b6cbd1',
+                    borderRadius: '5px',
+                  }}
+                >
+                  {clinicasPermitidas.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.codigo} · {c.nombre.replace('Clínica Dental Dr. Pablo Murillo — ', '')}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
           </div>
         )}
 
-        <nav className="sidebar-nav" aria-label="Navegación de clínica">
+        <nav className="sidebar-nav" aria-label="Navegación">
           {navItems.map((item) => {
             const isActive =
               pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -306,7 +322,7 @@ export function SidebarNav() {
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <span className="status-dot" />
-          {!collapsed && <span>{sesion.nombre}</span>}
+          {!collapsed && <span>{esGestor ? 'Gestor' : sesion.nombre}</span>}
         </div>
         {!collapsed && (
           <Link
@@ -323,7 +339,7 @@ export function SidebarNav() {
               borderRadius: '5px',
             }}
           >
-            Entrada / Cambiar usuario
+            Cambiar usuario / Salir
           </Link>
         )}
       </div>
