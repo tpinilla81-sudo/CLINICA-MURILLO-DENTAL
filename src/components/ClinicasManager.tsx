@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import {
   CUENTAS_INICIALES,
   CuentaAcceso,
@@ -719,7 +718,6 @@ export function ClinicasManager() {
     setFiltroClinicaProf('TODAS');
   }
 
-  const clinicaActiva = clinicas.find((c) => c.id === activaId) || clinicas[0];
   const totalProfesionales = cuentas.filter((c) => c.rol === 'PROFESIONAL').length;
   const hayFiltroProf = busquedaProf.trim().length > 0 || filtroClinicaProf !== 'TODAS';
   const terminoProf = busquedaProf.trim().toLowerCase();
@@ -748,42 +746,15 @@ export function ClinicasManager() {
 
       <div
         style={{
-          backgroundColor: BRAND.surface,
-          border: `1px solid ${BRAND.border}`,
-          borderRadius: '8px',
-          padding: '16px 18px',
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: '12px',
+          gap: '8px',
         }}
       >
-        <div>
-          <div
-            style={{
-              fontSize: '10px',
-              fontWeight: 500,
-              letterSpacing: '2.2px',
-              textTransform: 'uppercase',
-              color: BRAND.muted,
-            }}
-          >
-            PANEL DEL GESTOR · SEDES, PROFESIONALES Y PERMISOS
-          </div>
-          <h1
-            style={{
-              margin: '2px 0 0',
-              fontSize: '20px',
-              fontWeight: 500,
-              color: BRAND.primary,
-            }}
-          >
-            Clínicas y Alta de Centros
-          </h1>
-          <p style={{ margin: '4px 0 0', fontSize: '12px', color: BRAND.muted }}>
-            Crea, edita o elimina clínicas, gestiona profesionales y configura a qué espacios del índice puede entrar cada uno.
-          </p>
+        <div style={{ fontSize: '12px', color: BRAND.muted }}>
+          Sedes registradas: <strong style={{ color: BRAND.ink }}>{clinicas.length}</strong>
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
@@ -795,7 +766,7 @@ export function ClinicasManager() {
               padding: '0 12px',
               fontSize: '11px',
               fontWeight: 600,
-              backgroundColor: BRAND.panelBg,
+              backgroundColor: BRAND.surface,
               color: BRAND.ink,
               border: `1px solid ${BRAND.borderStrong}`,
               borderRadius: '6px',
@@ -813,7 +784,7 @@ export function ClinicasManager() {
               padding: '0 12px',
               fontSize: '11px',
               fontWeight: 600,
-              backgroundColor: BRAND.panelBg,
+              backgroundColor: BRAND.surface,
               color: BRAND.ink,
               border: `1px solid ${BRAND.borderStrong}`,
               borderRadius: '6px',
@@ -831,7 +802,7 @@ export function ClinicasManager() {
               padding: '0 12px',
               fontSize: '11px',
               fontWeight: 600,
-              backgroundColor: BRAND.panelBg,
+              backgroundColor: BRAND.surface,
               color: BRAND.primaryDark,
               border: `1px solid ${BRAND.borderStrong}`,
               borderRadius: '6px',
@@ -840,40 +811,6 @@ export function ClinicasManager() {
           >
             Restablecer clínicas por defecto
           </button>
-
-          {clinicaActiva && (
-            <div
-              style={{
-                backgroundColor: BRAND.softBg,
-                border: `1px solid ${BRAND.soft}`,
-                borderRadius: '8px',
-                padding: '10px 14px',
-                minWidth: '240px',
-              }}
-            >
-              <div style={{ fontSize: '10px', fontWeight: 600, color: BRAND.primary, textTransform: 'uppercase' }}>
-                Sede destacada
-              </div>
-              <div style={{ fontSize: '13px', fontWeight: 600, color: BRAND.ink, marginTop: '2px' }}>
-                {clinicaActiva.nombre}
-              </div>
-              <div style={{ fontSize: '11px', color: BRAND.muted, marginTop: '2px' }}>
-                {clinicaActiva.telefono} · {clinicaActiva.direccion}
-              </div>
-              <div style={{ marginTop: '8px' }}>
-                <Link
-                  href="/"
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 600,
-                    color: BRAND.primaryDark,
-                  }}
-                >
-                  ← Volver a la pantalla de entrada
-                </Link>
-              </div>
-            </div>
-          )}
         </div>
       </div>
 
@@ -1141,4 +1078,95 @@ export function ClinicasManager() {
               type="submit"
               style={{
                 height: '34px',
-                padding: '0 14
+                padding: '0 14px',
+                fontSize: '12px',
+                fontWeight: 600,
+                backgroundColor: BRAND.primary,
+                color: '#ffffff',
+                border: `1px solid ${BRAND.primaryDark}`,
+                borderRadius: '6px',
+                cursor: 'pointer',
+              }}
+            >
+              + Alta profesional y permisos
+            </button>
+          </div>
+        </form>
+
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+          }}
+        >
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+              gap: '8px',
+              flex: '1 1 380px',
+            }}
+          >
+            <input
+              type="text"
+              value={busquedaProf}
+              onChange={(e) => setBusquedaProf(e.target.value)}
+              placeholder="Buscar profesional por nombre o especialidad..."
+              style={inputStyle}
+            />
+            <select
+              aria-label="Filtrar cuentas de profesionales por clínica"
+              value={filtroClinicaProf}
+              onChange={(e) => setFiltroClinicaProf(e.target.value)}
+              style={inputStyle}
+            >
+              <option value="TODAS">Todas las clínicas</option>
+              {clinicas.map((cl) => (
+                <option key={cl.id} value={cl.id}>
+                  {cl.codigo} · {cl.nombre.replace('Clínica Dental Dr. Pablo Murillo — ', '')}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <span style={{ fontSize: '11px', color: BRAND.muted }}>
+              Mostrando {cuentasProfesionales.length} de {totalProfesionales}
+            </span>
+            {hayFiltroProf && (
+              <button
+                type="button"
+                onClick={limpiarFiltrosProf}
+                style={{
+                  height: '28px',
+                  padding: '0 10px',
+                  fontSize: '11px',
+                  fontWeight: 500,
+                  backgroundColor: BRAND.panelBg,
+                  color: BRAND.ink,
+                  border: `1px solid ${BRAND.borderStrong}`,
+                  borderRadius: '5px',
+                  cursor: 'pointer',
+                }}
+              >
+                Limpiar filtros
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          {cuentasProfesionales.length === 0 ? (
+            <div
+              style={{
+                padding: '12px',
+                borderRadius: '6px',
+                backgroundColor: BRAND.panelBg,
+                border: `1px solid ${BRAND.border}`,
+                fontSize: '12px',
+                color: BRAND.muted,
+              }}
+            >
