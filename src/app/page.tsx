@@ -14,6 +14,7 @@ import {
   STORAGE_CUENTAS_KEY,
   STORAGE_SESION_ACTIVA_KEY,
 } from '@/components/LoginPortal';
+import { registrarEventoAuditoria } from '@/lib/auditoriaSeguridad';
 
 const BRAND = {
   primary: '#0e848d',
@@ -104,6 +105,15 @@ export default function PaginaPrincipalLogin() {
 
     const passRequerida = (cuentaActual.password || '').trim();
     if (passRequerida && password !== passRequerida) {
+      registrarEventoAuditoria({
+        tipo: 'LOGIN_FALLIDO',
+        cuentaId: cuentaActual.id,
+        usuarioNombre: cuentaActual.nombre,
+        rol: cuentaActual.rol,
+        clinicaId: clinicasPermitidas[0]?.id || '',
+        ruta: '/',
+        detalle: `Intento de acceso fallido para ${cuentaActual.nombre}.`,
+      });
       setErrorPass('Contraseña incorrecta para la cuenta seleccionada.');
       return;
     }
@@ -133,6 +143,16 @@ export default function PaginaPrincipalLogin() {
       window.dispatchEvent(new Event('murillo-sesion-changed'));
     } catch {}
 
+    registrarEventoAuditoria({
+      tipo: 'LOGIN_EXITOSO',
+      cuentaId: cuentaActual.id,
+      usuarioNombre: cuentaActual.nombre,
+      rol: cuentaActual.rol,
+      clinicaId: targetClinica,
+      ruta: '/',
+      detalle: `Inicio de sesión correcto (${cuentaActual.rol}) en clínica ${targetClinica || 'sin asignar'}.`,
+    });
+
     if (cuentaActual.rol === 'GESTOR') {
       router.push('/clinicas');
       return;
@@ -155,7 +175,6 @@ export default function PaginaPrincipalLogin() {
         gap: '28px',
       }}
     >
-      {/* Logotipo corporativo en grande */}
       <div
         style={{
           width: '100%',
@@ -219,7 +238,6 @@ export default function PaginaPrincipalLogin() {
         </svg>
       </div>
 
-      {/* Cuadrado limpio para loguearse */}
       <form
         onSubmit={handleEntrar}
         style={{
