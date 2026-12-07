@@ -112,7 +112,7 @@ export function SidebarNav() {
 
       <div className="sidebar-footer">
         <span className="status-dot" />
-        {!collapsed && <span>Sistema activo</span>}
+        {!collapsed && <span>Clínica Dental Dr. Pablo Murillo</span>}
       </div>
     </aside>
   );
