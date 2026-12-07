@@ -110,16 +110,6 @@ export function LoginPortal() {
           ? listCuentas
           : CUENTAS_INICIALES;
       setCuentas(validCuentas);
-
-      const savedSession = localStorage.getItem(STORAGE_SESION_ACTIVA_KEY);
-      if (savedSession) {
-        const parsed = JSON.parse(savedSession);
-        if (parsed.cuentaId && validCuentas.some((c) => c.id === parsed.cuentaId)) {
-          setCuentaId((prev) =>
-            validCuentas.some((c) => c.id === prev) ? prev : parsed.cuentaId
-          );
-        }
-      }
     } catch {}
   }, []);
 
