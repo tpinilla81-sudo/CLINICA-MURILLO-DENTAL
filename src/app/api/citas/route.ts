@@ -13,11 +13,6 @@ export interface CitaRegistro {
   estado: string;
 }
 
-/**
- * 1. Sustituye esta función por tu query real filtrada por clinicaId (y fecha si aplica).
- * Ejemplo orientativo con ORM:
- * return prisma.cita.findMany({ where: { clinicaId, ...(fechaIso ? { fecha: fechaIso } : {}) } });
- */
 async function consultarCitasPorClinica(
   clinicaId: string,
   fechaIso?: string | null
@@ -27,10 +22,6 @@ async function consultarCitasPorClinica(
   return [];
 }
 
-/**
- * 2. Sustituye esta función por tu inserción real en BD dentro de `clinicaId` validada.
- * Verifica también que `pacienteId` pertenezca a `clinicaId` antes de insertar.
- */
 async function crearCitaEnClinica(
   clinicaId: string,
   autorId: string,
@@ -111,7 +102,10 @@ export async function POST(req: NextRequest) {
 
   if (!pacienteId || !inicioIso || !motivo) {
     return NextResponse.json(
-      { ok: false, error: 'Faltan campos obligatorios (pacienteId, inicioIso, motivo).' },
+      {
+        ok: false,
+        error: 'Faltan campos obligatorios (pacienteId, inicioIso, motivo).',
+      },
       { status: 400 }
     );
   }
@@ -125,7 +119,8 @@ export async function POST(req: NextRequest) {
         typeof body.profesionalId === 'string' ? body.profesionalId : null,
       gabinete: typeof body.gabinete === 'string' ? body.gabinete : null,
       inicioIso,
-      duracionMin: Number.isFinite(duracionMin) && duracionMin > 0 ? duracionMin : 30,
+      duracionMin:
+        Number.isFinite(duracionMin) && duracionMin > 0 ? duracionMin : 30,
       motivo,
     }
   );
