@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useCallback, use } from "react";
+import { AuthGuard } from "@/components/AuthGuard";
 
 interface HallazgoOdonto {
   id: string;
@@ -53,7 +54,7 @@ const TIPOS_TETOQUE = [
   "REVISION_CIRUGIA",
 ];
 
-export default function FichaPacientePage({
+function FichaPacienteContenido({
   params,
 }: {
   params: Promise<{ id: string }>;
@@ -63,20 +64,17 @@ export default function FichaPacientePage({
   const [cargando, setCargando] = useState(true);
   const [aviso, setAviso] = useState<string | null>(null);
 
-  // Estado nuevo hallazgo odontograma
   const [piezaDental, setPiezaDental] = useState(16);
   const [caraDental, setCaraDental] = useState("O");
   const [estadoHallazgo, setEstadoHallazgo] = useState("Obturación");
   const [notasOdonto, setNotasOdonto] = useState("");
 
-  // Estado nuevo Tetoque
   const [tipoTetoque, setTipoTetoque] = useState("AJUSTE_OCLUSION");
   const [piezaTetoque, setPiezaTetoque] = useState<string>("16");
   const [sintomaTetoque, setSintomaTetoque] = useState("");
   const [ajusteTetoque, setAjusteTetoque] = useState("");
   const [fechaControl, setFechaControl] = useState("");
 
-  // Estado nueva nota clínica
   const [tituloNota, setTituloNota] = useState("");
   const [evolucionNota, setEvolucionNota] = useState("");
 
@@ -171,7 +169,6 @@ export default function FichaPacientePage({
 
   return (
     <main className="mx-auto max-w-6xl space-y-8 p-4 sm:p-6">
-      {/* CABECERA PACIENTE Y ALERTAS */}
       <header className="border-b border-slate-300 pb-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -207,7 +204,6 @@ export default function FichaPacientePage({
         </div>
       )}
 
-      {/* SECCIÓN 1: MÓDULO TETOQUE (REVISIONES / AJUSTES) */}
       <section className="space-y-4 border border-slate-300 bg-white p-4 sm:p-5">
         <h2 className="text-lg font-bold text-slate-900">
           Módulo Tetoque — Revisiones y Ajustes Post-Tratamiento
@@ -325,7 +321,6 @@ export default function FichaPacientePage({
         </div>
       </section>
 
-      {/* SECCIÓN 2: ODONTOGRAMA POR PIEZA Y CARA */}
       <section className="space-y-4 border border-slate-300 bg-white p-4 sm:p-5">
         <h2 className="text-lg font-bold text-slate-900">Odontograma y Hallazgos por Pieza</h2>
 
@@ -421,7 +416,6 @@ export default function FichaPacientePage({
         </div>
       </section>
 
-      {/* SECCIÓN 3: EVOLUTIVO / NOTAS CLÍNICAS */}
       <section className="space-y-4 border border-slate-300 bg-white p-4 sm:p-5">
         <h2 className="text-lg font-bold text-slate-900">Evolutivo Clínico</h2>
 
@@ -470,5 +464,17 @@ export default function FichaPacientePage({
         </div>
       </section>
     </main>
+  );
+}
+
+export default function FichaPacientePage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  return (
+    <AuthGuard seccionRequerida="pacientes">
+      <FichaPacienteContenido params={params} />
+    </AuthGuard>
   );
 }
