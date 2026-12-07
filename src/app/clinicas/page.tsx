@@ -5,6 +5,7 @@ import { AuthGuard } from '@/components/AuthGuard';
 import { GestorSesionInactividad } from '@/components/GestorSesionInactividad';
 import { VisorAuditoriaGestor } from '@/components/VisorAuditoriaGestor';
 import { PanelTransicionBackend } from '@/components/PanelTransicionBackend';
+import { GestionProfesionalesBD } from '@/components/GestionProfesionalesBD';
 import {
   CLINICAS_INICIALES,
   ClinicaItem,
@@ -106,6 +107,8 @@ function ClinicasContenido() {
           })}
         </div>
       </section>
+
+      <GestionProfesionalesBD />
 
       <VisorAuditoriaGestor soloClinicaActivaId={clinicaActivaId} />
 
