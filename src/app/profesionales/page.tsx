@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { AuthGuard } from '@/components/AuthGuard';
 import { GestorSesionInactividad } from '@/components/GestorSesionInactividad';
 import { GestionProfesionalesBD } from '@/components/GestionProfesionalesBD';
-import { STORAGE_SESION_ACTIVA_KEY } from '@/components/LoginPortal';
+import { STORAGE_SESION_ACTIVA_KEY } from '@/lib/datosClinica';
 
 function ProfesionalesContenido() {
   const [usuarioNombre, setUsuarioNombre] = useState<string>('Gestor');
@@ -13,7 +13,9 @@ function ProfesionalesContenido() {
 
   useEffect(() => {
     try {
-      const rawSes = localStorage.getItem(STORAGE_SESION_ACTIVA_KEY);
+      const rawSes =
+        localStorage.getItem(STORAGE_SESION_ACTIVA_KEY) ||
+        localStorage.getItem('murillo_sesion_activa');
       if (rawSes) {
         const ses = JSON.parse(rawSes) as { nombre?: string; rol?: string };
         if (ses.nombre) setUsuarioNombre(ses.nombre);
