@@ -1,10 +1,15 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { CLINICAS_INICIALES, CUENTAS_INICIALES, type ClinicaInfo, type CuentaAcceso, type SeccionIndice } from '@/lib/datosClinica';
-
-const STORAGE_CLINICAS = 'murillo_clinicas_v1';
-const STORAGE_CUENTAS = 'murillo_cuentas_permisos_v1';
+import {
+  CLINICAS_INICIALES,
+  CUENTAS_INICIALES,
+  STORAGE_CLINICAS_KEY,
+  STORAGE_CUENTAS_KEY,
+  type ClinicaItem,
+  type CuentaAcceso,
+  type SeccionIndice,
+} from '@/lib/datosClinica';
 
 const TODAS_SECCIONES: { id: SeccionIndice; label: string }[] = [
   { id: 'agenda', label: 'Agenda' },
@@ -15,7 +20,7 @@ const TODAS_SECCIONES: { id: SeccionIndice; label: string }[] = [
 ];
 
 export function PanelGestor() {
-  const [clinicas, setClinicas] = useState<ClinicaInfo[]>(CLINICAS_INICIALES);
+  const [clinicas, setClinicas] = useState<ClinicaItem[]>(CLINICAS_INICIALES);
   const [cuentas, setCuentas] = useState<CuentaAcceso[]>(CUENTAS_INICIALES);
 
   // Estados para nueva cuenta
@@ -41,34 +46,34 @@ export function PanelGestor() {
 
   useEffect(() => {
     try {
-      const savedClinicas = localStorage.getItem(STORAGE_CLINICAS);
+      const savedClinicas = localStorage.getItem(STORAGE_CLINICAS_KEY);
       if (savedClinicas) {
         setClinicas(JSON.parse(savedClinicas));
       }
-      const savedCuentas = localStorage.getItem(STORAGE_CUENTAS);
+      const savedCuentas = localStorage.getItem(STORAGE_CUENTAS_KEY);
       if (savedCuentas) {
         setCuentas(JSON.parse(savedCuentas));
       }
     } catch {
-      // Si falla la lectura de localStorage, se mantienen los datos iniciales
+      // Si falla localStorage, se conservan los valores iniciales
     }
   }, []);
 
-  function guardarClinicas(next: ClinicaInfo[]) {
+  function guardarClinicas(next: ClinicaItem[]) {
     setClinicas(next);
     try {
-      localStorage.setItem(STORAGE_CLINICAS, JSON.stringify(next));
+      localStorage.setItem(STORAGE_CLINICAS_KEY, JSON.stringify(next));
     } catch {
-      // Ignorar error de cuota/almacenamiento
+      // Ignorar error de escritura
     }
   }
 
   function guardarCuentas(next: CuentaAcceso[]) {
     setCuentas(next);
     try {
-      localStorage.setItem(STORAGE_CUENTAS, JSON.stringify(next));
+      localStorage.setItem(STORAGE_CUENTAS_KEY, JSON.stringify(next));
     } catch {
-      // Ignorar error de cuota/almacenamiento
+      // Ignorar error de escritura
     }
   }
 
@@ -80,17 +85,26 @@ export function PanelGestor() {
     e.preventDefault();
     if (!nuevaClinicaNombre.trim()) return;
 
-    const id = nuevaClinicaNombre
+    const baseSlug = nuevaClinicaNombre
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/(^-|-$)/g, '');
 
-    const nueva: ClinicaInfo = {
-      id: id || `clinica-${Date.now()}`,
+    const nueva: ClinicaItem = {
+      id: baseSlug || `clinica-${Date.now()}`,
+      codigo: (baseSlug.slice(0, 3) || 'CLN').toUpperCase(),
       nombre: nuevaClinicaNombre.trim(),
       ciudad: nuevaClinicaCiudad.trim() || 'Navarra',
+      direccion: '',
+      telefono: '',
+      activa: true,
+      horaInicio: 9,
+      horaFin: 20,
+      profesionales: [],
+      despachos: [{ id: `gab-${Date.now()}`, nombre: 'Gabinete 1', tipo: 'General' }],
+      integrantes: [],
     };
 
     guardarClinicas([...clinicas, nueva]);
@@ -117,6 +131,7 @@ export function PanelGestor() {
       especialidadOrCargo:
         nuevoCargo.trim() || (nuevoRol === 'GESTOR' ? 'Gestión Multiclínica' : 'Odontología'),
       password: nuevaPassword,
+      activo: true,
       clinicasPermitidas: nuevoRol === 'GESTOR' ? [] : nuevasClinicas,
       seccionesPermitidas: nuevoRol === 'GESTOR' ? seccionesGestor : nuevasSecciones,
     };
@@ -155,6 +170,7 @@ export function PanelGestor() {
       if (c.id !== idCuenta) return c;
       return {
         ...c,
+        activo: typeof c.activo === 'boolean' ? c.activo : true,
         nombre: editProfNombre.trim(),
         rol: editProfRol,
         especialidadOrCargo:
@@ -449,7 +465,9 @@ export function PanelGestor() {
             <li key={cl.id} className="flex items-center justify-between py-2.5">
               <div>
                 <p className="font-medium text-slate-900">{cl.nombre}</p>
-                <p className="text-xs text-slate-500">{cl.ciudad}</p>
+                <p className="text-xs text-slate-500">
+                  {cl.ciudad} · {cl.codigo}
+                </p>
               </div>
               <span className="text-xs text-slate-400">{cl.id}</span>
             </li>
