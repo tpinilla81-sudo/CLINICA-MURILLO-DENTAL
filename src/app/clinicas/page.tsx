@@ -12,7 +12,7 @@ import {
   STORAGE_CLINICA_ACTIVA_KEY,
 } from '@/components/ClinicasManager';
 
-const STORAGE_SESION_RESPALDO = 'murillo_sesion_activa';
+const STORAGE_SESION_ACTIVA = 'murillo_sesion_activa';
 
 function ClinicasContenido() {
   const [clinicas, setClinicas] = useState<ClinicaItem[]>(CLINICAS_INICIALES);
@@ -34,7 +34,7 @@ function ClinicasContenido() {
         setClinicaActivaId(listaCli[0].id);
       }
 
-      const rawSes = localStorage.getItem(STORAGE_SESION_RESPALDO);
+      const rawSes = localStorage.getItem(STORAGE_SESION_ACTIVA);
       if (rawSes) {
         const ses = JSON.parse(rawSes) as { nombre?: string; rol?: string; clinicaId?: string };
         if (ses.nombre) setUsuarioNombre(ses.nombre);
