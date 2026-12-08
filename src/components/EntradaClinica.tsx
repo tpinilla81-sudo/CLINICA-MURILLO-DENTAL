@@ -72,12 +72,20 @@ export function EntradaClinica() {
       setClinicas(validClinicas);
 
       const rawCuentas = localStorage.getItem(STORAGE_CUENTAS_KEY);
-      const validCuentas: CuentaAcceso[] =
-        rawCuentas !== null
-          ? Array.isArray(JSON.parse(rawCuentas))
-            ? JSON.parse(rawCuentas)
-            : []
-          : CUENTAS_INICIALES;
+      let validCuentas: CuentaAcceso[];
+
+      if (rawCuentas !== null) {
+        const parsed = JSON.parse(rawCuentas);
+        validCuentas = Array.isArray(parsed) ? parsed : [];
+      } else {
+        validCuentas = CUENTAS_INICIALES;
+        try {
+          localStorage.setItem(
+            STORAGE_CUENTAS_KEY,
+            JSON.stringify(CUENTAS_INICIALES)
+          );
+        } catch {}
+      }
       setCuentas(validCuentas);
 
       setUsuarioId((prev) =>
