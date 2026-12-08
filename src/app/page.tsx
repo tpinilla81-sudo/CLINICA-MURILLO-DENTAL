@@ -1,66 +1,100 @@
 'use client';
 
-import React, { useState } from 'react';
-
-interface CuentaRapida {
-  id: string;
-  nombre: string;
-  rol: 'GESTOR' | 'PROFESIONAL';
-  etiqueta: string;
-  destino: string;
-  secciones: string[];
-}
-
-const CUENTAS_RAPIDAS: CuentaRapida[] = [
-  {
-    id: 'cuenta-gestor',
-    nombre: 'Gestor General',
-    rol: 'GESTOR',
-    etiqueta: 'Gestor',
-    destino: '/gestor',
-    secciones: ['agenda', 'pacientes', 'presupuestos', 'operativa', 'clinicas'],
-  },
-  {
-    id: 'cuenta-pablo',
-    nombre: 'Dr. Pablo Murillo',
-    rol: 'PROFESIONAL',
-    etiqueta: 'Implantología y Cirugía',
-    destino: '/inicio-profesional',
-    secciones: ['agenda', 'pacientes', 'presupuestos'],
-  },
-  {
-    id: 'cuenta-diego',
-    nombre: 'Dr. Diego',
-    rol: 'PROFESIONAL',
-    etiqueta: 'Ortodoncia e Invisalign',
-    destino: '/inicio-profesional',
-    secciones: ['agenda', 'pacientes'],
-  },
-  {
-    id: 'cuenta-patricia',
-    nombre: 'Dra. Patricia',
-    rol: 'PROFESIONAL',
-    etiqueta: 'Odontología Conservadora y Estética',
-    destino: '/inicio-profesional',
-    secciones: ['agenda', 'pacientes', 'presupuestos', 'operativa'],
-  },
-];
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  CUENTAS_INICIALES,
+  CuentaAcceso,
+  STORAGE_CUENTAS_KEY,
+  STORAGE_SESION_ACTIVA_KEY,
+  STORAGE_CLINICA_ACTIVA_KEY,
+} from '@/lib/datosClinica';
 
 export default function HomePage() {
-  const [cuentaId, setCuentaId] = useState<string>(CUENTAS_RAPIDAS[0].id);
+  const [cuentas, setCuentas] = useState<CuentaAcceso[]>(CUENTAS_INICIALES);
+  const [cuentaId, setCuentaId] = useState<string>(CUENTAS_INICIALES[0].id);
   const [password, setPassword] = useState<string>('');
+  const [errorPass, setErrorPass] = useState<string | null>(null);
   const [entrando, setEntrando] = useState<boolean>(false);
 
+  const cargarCuentas = useCallback(() => {
+    try {
+      const rawCuentas = localStorage.getItem(STORAGE_CUENTAS_KEY);
+      let lista: CuentaAcceso[];
+
+      if (rawCuentas !== null) {
+        const parsed = JSON.parse(rawCuentas);
+        lista =
+          Array.isArray(parsed) && parsed.length > 0
+            ? parsed
+            : CUENTAS_INICIALES;
+      } else {
+        lista = CUENTAS_INICIALES;
+      }
+
+      setCuentas(lista);
+      try {
+        localStorage.setItem(STORAGE_CUENTAS_KEY, JSON.stringify(lista));
+      } catch {}
+
+      setCuentaId((prev) =>
+        lista.some((c) => c.id === prev) ? prev : lista[0]?.id || ''
+      );
+    } catch {
+      setCuentas(CUENTAS_INICIALES);
+    }
+  }, []);
+
+  useEffect(() => {
+    cargarCuentas();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') cargarCuentas();
+    };
+    window.addEventListener('storage', cargarCuentas);
+    window.addEventListener('focus', cargarCuentas);
+    window.addEventListener('murillo-sesion-changed', cargarCuentas);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('storage', cargarCuentas);
+      window.removeEventListener('focus', cargarCuentas);
+      window.removeEventListener('murillo-sesion-changed', cargarCuentas);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [cargarCuentas]);
+
   const cuenta =
-    CUENTAS_RAPIDAS.find((c) => c.id === cuentaId) || CUENTAS_RAPIDAS[0];
+    cuentas.find((c) => c.id === cuentaId) || cuentas[0] || CUENTAS_INICIALES[0];
+
+  const passRequerida = (cuenta?.password || '').trim();
+  const destino = cuenta?.rol === 'GESTOR' ? '/gestor' : '/inicio-profesional';
+  const secciones = cuenta?.seccionesPermitidas || [];
+
+  function handleCuentaChange(nextId: string) {
+    setCuentaId(nextId);
+    setPassword('');
+    setErrorPass(null);
+  }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setErrorPass(null);
+    if (!cuenta) return;
+
+    if (passRequerida) {
+      if (!password) {
+        setErrorPass('Introduce tu contraseña para acceder.');
+        return;
+      }
+      if (password !== passRequerida) {
+        setErrorPass('Contraseña incorrecta para la cuenta seleccionada.');
+        return;
+      }
+    }
+
     setEntrando(true);
 
     try {
       const clinicaGuardada =
-        localStorage.getItem('murillo_clinica_activa_v1') ||
+        localStorage.getItem(STORAGE_CLINICA_ACTIVA_KEY) ||
         localStorage.getItem('murillo_clinica_activa') ||
         'clinica-1';
 
@@ -70,18 +104,19 @@ export default function HomePage() {
         nombre: cuenta.nombre,
         rol: cuenta.rol,
         clinicaId: clinicaGuardada,
-        secciones: cuenta.secciones,
-        seccionesPermitidas: cuenta.secciones,
+        secciones,
+        seccionesPermitidas: secciones,
+        clinicasPermitidas: cuenta.clinicasPermitidas || [],
       });
 
-      localStorage.setItem('murillo_sesion_activa_v1', payload);
+      localStorage.setItem(STORAGE_SESION_ACTIVA_KEY, payload);
       localStorage.setItem('murillo_sesion_activa', payload);
-      localStorage.setItem('murillo_clinica_activa_v1', clinicaGuardada);
+      localStorage.setItem(STORAGE_CLINICA_ACTIVA_KEY, clinicaGuardada);
       window.dispatchEvent(new Event('murillo-sesion-changed'));
       window.dispatchEvent(new Event('murillo-clinica-changed'));
     } catch {}
 
-    window.location.assign(cuenta.destino);
+    window.location.assign(destino);
   }
 
   return (
@@ -194,8 +229,8 @@ export default function HomePage() {
             <select
               id="usuario-select"
               name="usuario"
-              value={cuentaId}
-              onChange={(e) => setCuentaId(e.target.value)}
+              value={cuenta?.id || ''}
+              onChange={(e) => handleCuentaChange(e.target.value)}
               style={{
                 width: '100%',
                 height: '42px',
@@ -208,9 +243,9 @@ export default function HomePage() {
                 borderRadius: '8px',
               }}
             >
-              {CUENTAS_RAPIDAS.map((c) => (
+              {cuentas.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.nombre} ({c.etiqueta})
+                  {c.nombre} ({c.rol === 'GESTOR' ? 'Gestor' : c.especialidadOrCargo})
                 </option>
               ))}
             </select>
@@ -226,8 +261,15 @@ export default function HomePage() {
               name="password"
               type="password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Introduce tu contraseña (opcional)"
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (errorPass) setErrorPass(null);
+              }}
+              placeholder={
+                passRequerida
+                  ? 'Introduce tu contraseña'
+                  : 'Introduce tu contraseña (opcional)'
+              }
               autoComplete="current-password"
               style={{
                 width: '100%',
@@ -237,11 +279,27 @@ export default function HomePage() {
                 fontSize: '14px',
                 color: '#1f2937',
                 backgroundColor: '#ffffff',
-                border: '1px solid #cbd5e1',
+                border: `1px solid ${errorPass ? '#dc2626' : '#cbd5e1'}`,
                 borderRadius: '8px',
               }}
             />
           </label>
+
+          {errorPass && (
+            <div
+              style={{
+                backgroundColor: '#fef2f2',
+                border: '1px solid #fecaca',
+                color: '#991b1b',
+                borderRadius: '8px',
+                padding: '10px 12px',
+                fontSize: '13px',
+                fontWeight: 500,
+              }}
+            >
+              {errorPass}
+            </div>
+          )}
 
           <div
             style={{
@@ -253,14 +311,14 @@ export default function HomePage() {
               color: '#5b6b73',
             }}
           >
-            {cuenta.rol === 'GESTOR'
+            {cuenta?.rol === 'GESTOR'
               ? 'Acceso gestor: todas las clínicas y apartados habilitados.'
-              : `Acceso profesional (${cuenta.etiqueta}): apartados asignados habilitados.`}
+              : `Acceso profesional (${cuenta?.especialidadOrCargo || ''}): apartados asignados habilitados.`}
           </div>
 
           <button
             type="submit"
-            disabled={entrando}
+            disabled={entrando || !cuenta}
             style={{
               width: '100%',
               height: '44px',
