@@ -1,7 +1,7 @@
 import { Pool, QueryResultRow } from 'pg';
 
-type SqlRow = QueryResultRow;
-type SqlTag = (
+export type SqlRow = QueryResultRow;
+export type SqlTag = (
   strings: TemplateStringsArray,
   ...values: unknown[]
 ) => Promise<SqlRow[]>;
