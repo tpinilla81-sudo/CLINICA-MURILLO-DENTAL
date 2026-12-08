@@ -22,7 +22,7 @@ export interface CuentaAcceso {
   rol: 'GESTOR' | 'PROFESIONAL';
   especialidadOrCargo: string;
   password?: string;
-  clinicasPermitidas: string[]; // vacío si es GESTOR (acceso a todas)
+  clinicasPermitidas: string[];
   seccionesPermitidas: SeccionIndice[];
 }
 
@@ -135,6 +135,8 @@ export function LoginPortal() {
           cuentaSeleccionada?.clinicasPermitidas.includes(cl.id)
         );
 
+  const passRequerida = (cuentaSeleccionada?.password || '').trim();
+
   function handleCuentaChange(nextId: string) {
     setCuentaId(nextId);
     setPassword('');
@@ -150,22 +152,15 @@ export function LoginPortal() {
       return;
     }
 
-    const passRequerida = cuentaSeleccionada.password || '';
-    if (!passRequerida) {
-      setErrorPass(
-        'Esta cuenta aún no tiene contraseña configurada. asígnala antes de iniciar sesión.'
-      );
-      return;
-    }
-
-    if (!password) {
-      setErrorPass('Introduce tu contraseña para acceder.');
-      return;
-    }
-
-    if (password !== passRequerida) {
-      setErrorPass('Contraseña incorrecta para la cuenta seleccionada.');
-      return;
+    if (passRequerida) {
+      if (!password) {
+        setErrorPass('Introduce tu contraseña para acceder.');
+        return;
+      }
+      if (password !== passRequerida) {
+        setErrorPass('Contraseña incorrecta para la cuenta seleccionada.');
+        return;
+      }
     }
 
     let targetClinica = '';
@@ -187,6 +182,7 @@ export function LoginPortal() {
           rol: cuentaSeleccionada.rol,
           nombre: cuentaSeleccionada.nombre,
           clinicaId: targetClinica,
+          secciones: cuentaSeleccionada.seccionesPermitidas,
         })
       );
       if (targetClinica) {
@@ -228,7 +224,7 @@ export function LoginPortal() {
               color: BRAND.primary,
             }}
           >
-            ACCESO PROTEGIDO · DATOS CLÍNICOS
+            ACCESO DIRECTO · DATOS CLÍNICOS
           </div>
           <h1
             style={{
@@ -242,9 +238,14 @@ export function LoginPortal() {
           </h1>
         </div>
 
-        <label style={{ fontSize: '12px', fontWeight: 500, color: BRAND.ink }}>
+        <label
+          htmlFor="login-cuenta-select"
+          style={{ fontSize: '12px', fontWeight: 500, color: BRAND.ink }}
+        >
           Usuario o profesional
           <select
+            id="login-cuenta-select"
+            name="cuentaId"
             value={cuentaId}
             onChange={(e) => handleCuentaChange(e.target.value)}
             style={{
@@ -267,31 +268,37 @@ export function LoginPortal() {
           </select>
         </label>
 
-        <label style={{ fontSize: '12px', fontWeight: 500, color: BRAND.ink }}>
-          Contraseña
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => {
-              setPassword(e.target.value);
-              if (errorPass) setErrorPass(null);
-            }}
-            placeholder="Introduce tu contraseña"
-            autoComplete="current-password"
-            required
-            style={{
-              width: '100%',
-              height: '38px',
-              padding: '0 10px',
-              marginTop: '6px',
-              fontSize: '13px',
-              color: BRAND.ink,
-              border: `1px solid ${errorPass ? '#dc2626' : BRAND.borderStrong}`,
-              borderRadius: '6px',
-              backgroundColor: BRAND.surface,
-            }}
-          />
-        </label>
+        {passRequerida && (
+          <label
+            htmlFor="login-password-input"
+            style={{ fontSize: '12px', fontWeight: 500, color: BRAND.ink }}
+          >
+            Contraseña
+            <input
+              id="login-password-input"
+              name="password"
+              type="password"
+              value={password}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (errorPass) setErrorPass(null);
+              }}
+              placeholder="Introduce tu contraseña"
+              autoComplete="current-password"
+              style={{
+                width: '100%',
+                height: '38px',
+                padding: '0 10px',
+                marginTop: '6px',
+                fontSize: '13px',
+                color: BRAND.ink,
+                border: `1px solid ${errorPass ? '#dc2626' : BRAND.borderStrong}`,
+                borderRadius: '6px',
+                backgroundColor: BRAND.surface,
+              }}
+            />
+          </label>
+        )}
 
         {errorPass && (
           <div
