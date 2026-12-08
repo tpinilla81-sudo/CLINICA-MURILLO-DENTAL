@@ -56,7 +56,8 @@ function normalizarClinicas(rawList: unknown): ClinicaItem[] {
   }
   return rawList.map((item, idx) => {
     const base = CLINICAS_INICIALES[idx % CLINICAS_INICIALES.length];
-    const obj = (item && typeof item === 'object' ? item : {}) as Partial<ClinicaItem>;
+    const obj =
+      item && typeof item === 'object' ? (item as Partial<ClinicaItem>) : {};
     return {
       ...base,
       ...obj,
@@ -85,33 +86,27 @@ export function PanelGestor({ vistaInicial = 'clinicas' }: PanelGestorProps) {
     CLINICAS_INICIALES[0].id
   );
   const [cuentas, setCuentas] = useState<CuentaAcceso[]>(CUENTAS_INICIALES);
-  const [aviso, setAviso] = useState<string | null>(null);
 
+  // Alta clínica
   const [cliNombre, setCliNombre] = useState('');
   const [cliCodigo, setCliCodigo] = useState('');
   const [cliCiudad, setCliCiudad] = useState('');
   const [cliDireccion, setCliDireccion] = useState('');
   const [cliTelefono, setCliTelefono] = useState('');
 
-  const [editClinicaId, setEditClinicaId] = useState<string>(
-    CLINICAS_INICIALES[0].id
+  // Edición inline dentro de la clínica seleccionada con el lápiz
+  const [editandoClinicaId, setEditandoClinicaId] = useState<string | null>(
+    null
   );
-  const [editNombre, setEditNombre] = useState(CLINICAS_INICIALES[0].nombre);
-  const [editCodigo, setEditCodigo] = useState(CLINICAS_INICIALES[0].codigo);
-  const [editCiudad, setEditCiudad] = useState(CLINICAS_INICIALES[0].ciudad);
-  const [editDireccion, setEditDireccion] = useState(
-    CLINICAS_INICIALES[0].direccion
-  );
-  const [editTelefono, setEditTelefono] = useState(
-    CLINICAS_INICIALES[0].telefono
-  );
-  const [editHoraInicio, setEditHoraInicio] = useState<number>(
-    CLINICAS_INICIALES[0].horaInicio
-  );
-  const [editHoraFin, setEditHoraFin] = useState<number>(
-    CLINICAS_INICIALES[0].horaFin
-  );
+  const [editNombre, setEditNombre] = useState('');
+  const [editCodigo, setEditCodigo] = useState('');
+  const [editCiudad, setEditCiudad] = useState('');
+  const [editDireccion, setEditDireccion] = useState('');
+  const [editTelefono, setEditTelefono] = useState('');
+  const [editHoraInicio, setEditHoraInicio] = useState<number>(9);
+  const [editHoraFin, setEditHoraFin] = useState<number>(20);
 
+  // Alta profesional y cuenta
   const [profNombre, setProfNombre] = useState('');
   const [profCargo, setProfCargo] = useState('');
   const [profRol, setProfRol] = useState<'PROFESIONAL' | 'GESTOR'>('PROFESIONAL');
@@ -124,8 +119,8 @@ export function PanelGestor({ vistaInicial = 'clinicas' }: PanelGestorProps) {
     'pacientes',
   ]);
 
-  const cargarFormularioEdicion = useCallback((cl: ClinicaItem) => {
-    setEditClinicaId(cl.id);
+  const abrirEdicionClinica = useCallback((cl: ClinicaItem) => {
+    setEditandoClinicaId((prev) => (prev === cl.id ? null : cl.id));
     setEditNombre(cl.nombre);
     setEditCodigo(cl.codigo);
     setEditCiudad(cl.ciudad || '');
@@ -148,9 +143,7 @@ export function PanelGestor({ vistaInicial = 'clinicas' }: PanelGestorProps) {
           setVista('clinicas');
           return;
         }
-      } catch {
-        // ignorar error de URL
-      }
+      } catch {}
       setVista(vistaInicial);
     }
 
@@ -181,12 +174,6 @@ export function PanelGestor({ vistaInicial = 'clinicas' }: PanelGestorProps) {
           : listCli[0].id;
       setClinicaActivaId(activaValida);
 
-      const clInicial =
-        listCli.find((c) => c.id === activaValida) || listCli[0];
-      if (clInicial) {
-        cargarFormularioEdicion(clInicial);
-      }
-
       const rawCta = localStorage.getItem(STORAGE_CUENTAS_KEY);
       const listCta = normalizarCuentas(rawCta ? JSON.parse(rawCta) : null);
       setCuentas(listCta);
@@ -195,7 +182,7 @@ export function PanelGestor({ vistaInicial = 'clinicas' }: PanelGestorProps) {
       setClinicas(CLINICAS_INICIALES);
       setCuentas(CUENTAS_INICIALES);
     }
-  }, [cargarFormularioEdicion]);
+  }, []);
 
   function guardarClinicas(next: ClinicaItem[]) {
     const listaSegura = next.length > 0 ? next : CLINICAS_INICIALES;
@@ -204,9 +191,7 @@ export function PanelGestor({ vistaInicial = 'clinicas' }: PanelGestorProps) {
       localStorage.setItem(STORAGE_CLINICAS_KEY, JSON.stringify(listaSegura));
       localStorage.setItem('murillo_clinicas', JSON.stringify(listaSegura));
       window.dispatchEvent(new Event('murillo-clinica-changed'));
-    } catch {
-      // ignorar error de storage
-    }
+    } catch {}
   }
 
   function guardarCuentas(next: CuentaAcceso[]) {
@@ -215,9 +200,7 @@ export function PanelGestor({ vistaInicial = 'clinicas' }: PanelGestorProps) {
     try {
       localStorage.setItem(STORAGE_CUENTAS_KEY, JSON.stringify(listaSegura));
       window.dispatchEvent(new Event('murillo-sesion-changed'));
-    } catch {
-      // ignorar error de storage
-    }
+    } catch {}
   }
 
   function seleccionarClinicaActiva(id: string) {
@@ -226,10 +209,7 @@ export function PanelGestor({ vistaInicial = 'clinicas' }: PanelGestorProps) {
       localStorage.setItem(STORAGE_CLINICA_ACTIVA_KEY, id);
       localStorage.setItem('murillo_clinica_activa', id);
       window.dispatchEvent(new Event('murillo-clinica-changed'));
-    } catch {
-      // ignorar error de storage
-    }
-    setAviso('Clinica activa actualizada.');
+    } catch {}
   }
 
   function altaClinica(e: React.FormEvent) {
@@ -254,20 +234,18 @@ export function PanelGestor({ vistaInicial = 'clinicas' }: PanelGestorProps) {
     const next = [...clinicas, nueva];
     guardarClinicas(next);
     seleccionarClinicaActiva(nueva.id);
-    cargarFormularioEdicion(nueva);
     setCliNombre('');
     setCliCodigo('');
     setCliCiudad('');
     setCliDireccion('');
     setCliTelefono('');
-    setAviso(`Clinica "${nueva.nombre}" dada de alta.`);
   }
 
-  function guardarEdicionClinica(e: React.FormEvent) {
+  function guardarEdicionClinica(e: React.FormEvent, idClinica: string) {
     e.preventDefault();
-    if (!editClinicaId || !editNombre.trim()) return;
+    if (!idClinica || !editNombre.trim()) return;
     const next = clinicas.map((c) => {
-      if (c.id !== editClinicaId) return c;
+      if (c.id !== idClinica) return c;
       return {
         ...c,
         nombre: editNombre.trim(),
@@ -280,7 +258,7 @@ export function PanelGestor({ vistaInicial = 'clinicas' }: PanelGestorProps) {
       };
     });
     guardarClinicas(next);
-    setAviso(`Datos de "${editNombre.trim()}" actualizados.`);
+    setEditandoClinicaId(null);
   }
 
   function altaProfesional(e: React.FormEvent) {
@@ -305,7 +283,6 @@ export function PanelGestor({ vistaInicial = 'clinicas' }: PanelGestorProps) {
     setProfNombre('');
     setProfCargo('');
     setProfPassword('');
-    setAviso(`Cuenta "${nuevaCuenta.nombre}" (${nuevaCuenta.rol}) guardada.`);
   }
 
   function actualizarPasswordCuenta(cuentaId: string, nuevaPass: string) {
@@ -364,7 +341,9 @@ export function PanelGestor({ vistaInicial = 'clinicas' }: PanelGestorProps) {
             color: BRAND.primary,
           }}
         >
-          {esClinicas ? 'PANEL DE GESTOR - CLINICAS' : 'PANEL DE GESTOR - PROFESIONALES'}
+          {esClinicas
+            ? 'PANEL DE GESTOR - CLINICAS'
+            : 'PANEL DE GESTOR - PROFESIONALES'}
         </div>
         <h1
           style={{
@@ -380,162 +359,38 @@ export function PanelGestor({ vistaInicial = 'clinicas' }: PanelGestorProps) {
         </h1>
       </div>
 
-      {aviso ? (
-        <div
-          style={{
-            backgroundColor: BRAND.softBg,
-            border: `1px solid ${BRAND.soft}`,
-            color: BRAND.primaryDark,
-            padding: '10px 14px',
-            borderRadius: '8px',
-            fontSize: '12px',
-            fontWeight: 500,
-          }}
-        >
-          {aviso}
-        </div>
-      ) : null}
-
       {esClinicas ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div
+          {/* ARRIBA: DAR DE ALTA CLINICA (MISMO ESQUEMA QUE PROFESIONALES) */}
+          <form
+            onSubmit={altaClinica}
             style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
-              gap: '12px',
+              backgroundColor: BRAND.surface,
+              border: `1px solid ${BRAND.border}`,
+              borderRadius: '8px',
+              padding: '16px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
             }}
           >
-            {clinicas.map((cl) => {
-              const esActiva = cl.id === clinicaActivaId;
-              const enEdicion = cl.id === editClinicaId;
-              return (
-                <div
-                  key={cl.id}
-                  style={{
-                    backgroundColor: BRAND.surface,
-                    border: `1px solid ${esActiva ? BRAND.primary : BRAND.border}`,
-                    borderRadius: '8px',
-                    padding: '14px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '6px',
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                    }}
-                  >
-                    <span
-                      style={{
-                        fontSize: '10px',
-                        fontWeight: 700,
-                        padding: '2px 8px',
-                        borderRadius: '999px',
-                        backgroundColor: esActiva ? BRAND.primary : BRAND.softBg,
-                        color: esActiva ? '#ffffff' : BRAND.primaryDark,
-                      }}
-                    >
-                      {esActiva ? `${cl.codigo} - ACTIVA` : cl.codigo}
-                    </span>
-                    <span style={{ fontSize: '11px', color: BRAND.muted }}>
-                      {cl.horaInicio}:00 - {cl.horaFin}:00
-                    </span>
-                  </div>
-
-                  <div
-                    style={{
-                      fontSize: '14px',
-                      fontWeight: 600,
-                      color: BRAND.ink,
-                    }}
-                  >
-                    {cl.nombre}
-                  </div>
-                  <div style={{ fontSize: '11px', color: BRAND.muted }}>
-                    {cl.ciudad ? `${cl.ciudad} - ` : ''}
-                    {cl.direccion || 'Sin direccion'}
-                  </div>
-                  {cl.telefono ? (
-                    <div style={{ fontSize: '11px', color: BRAND.muted }}>
-                      Tel: {cl.telefono}
-                    </div>
-                  ) : null}
-
-                  <div style={{ display: 'flex', gap: '6px', marginTop: '6px' }}>
-                    <button
-                      type="button"
-                      onClick={() => seleccionarClinicaActiva(cl.id)}
-                      style={{
-                        flex: 1,
-                        height: '30px',
-                        fontSize: '11px',
-                        fontWeight: 600,
-                        borderRadius: '6px',
-                        cursor: 'pointer',
-                        backgroundColor: esActiva ? BRAND.softBg : BRAND.primary,
-                        color: esActiva ? BRAND.primaryDark : '#ffffff',
-                        border: `1px solid ${
-                          esActiva ? BRAND.soft : BRAND.primaryDark
-                        }`,
-                      }}
-                    >
-                      {esActiva ? 'Activa' : 'Activar'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => cargarFormularioEdicion(cl)}
-                      style={{
-                        flex: 1,
-                        height: '30px',
-                        fontSize: '11px',
-                        fontWeight: 600,
-                        borderRadius: '6px',
-                        cursor: 'pointer',
-                        backgroundColor: enEdicion ? BRAND.softBg : BRAND.panelBg,
-                        color: BRAND.ink,
-                        border: `1px solid ${BRAND.borderStrong}`,
-                      }}
-                    >
-                      Editar
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-              gap: '14px',
-            }}
-          >
-            <form
-              onSubmit={altaClinica}
+            <h2
               style={{
-                backgroundColor: BRAND.surface,
-                border: `1px solid ${BRAND.border}`,
-                borderRadius: '8px',
-                padding: '16px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '10px',
+                margin: 0,
+                fontSize: '14px',
+                fontWeight: 600,
+                color: BRAND.primary,
               }}
             >
-              <h2
-                style={{
-                  margin: 0,
-                  fontSize: '14px',
-                  fontWeight: 600,
-                  color: BRAND.primary,
-                }}
-              >
-                + Dar de alta clinica
-              </h2>
+              + Dar de alta clinica
+            </h2>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+                gap: '8px',
+              }}
+            >
               <input
                 type="text"
                 value={cliNombre}
@@ -544,28 +399,20 @@ export function PanelGestor({ vistaInicial = 'clinicas' }: PanelGestorProps) {
                 required
                 style={inputStyle}
               />
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr',
-                  gap: '8px',
-                }}
-              >
-                <input
-                  type="text"
-                  value={cliCodigo}
-                  onChange={(e) => setCliCodigo(e.target.value)}
-                  placeholder="Codigo (ej. TUD)"
-                  style={inputStyle}
-                />
-                <input
-                  type="text"
-                  value={cliTelefono}
-                  onChange={(e) => setCliTelefono(e.target.value)}
-                  placeholder="Telefono"
-                  style={inputStyle}
-                />
-              </div>
+              <input
+                type="text"
+                value={cliCodigo}
+                onChange={(e) => setCliCodigo(e.target.value)}
+                placeholder="Codigo (ej. TUD)"
+                style={inputStyle}
+              />
+              <input
+                type="text"
+                value={cliTelefono}
+                onChange={(e) => setCliTelefono(e.target.value)}
+                placeholder="Telefono"
+                style={inputStyle}
+              />
               <input
                 type="text"
                 value={cliCiudad}
@@ -580,153 +427,284 @@ export function PanelGestor({ vistaInicial = 'clinicas' }: PanelGestorProps) {
                 placeholder="Direccion"
                 style={inputStyle}
               />
-              <button
-                type="submit"
-                style={{
-                  height: '34px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  backgroundColor: BRAND.primary,
-                  color: '#ffffff',
-                  border: `1px solid ${BRAND.primaryDark}`,
-                  borderRadius: '6px',
-                  cursor: 'pointer',
-                }}
-              >
-                Guardar nueva clinica
-              </button>
-            </form>
-
-            <form
-              onSubmit={guardarEdicionClinica}
+            </div>
+            <button
+              type="submit"
               style={{
-                backgroundColor: BRAND.surface,
-                border: `1px solid ${BRAND.border}`,
-                borderRadius: '8px',
-                padding: '16px',
+                height: '34px',
+                fontSize: '12px',
+                fontWeight: 600,
+                backgroundColor: BRAND.primary,
+                color: '#ffffff',
+                border: `1px solid ${BRAND.primaryDark}`,
+                borderRadius: '6px',
+                cursor: 'pointer',
+              }}
+            >
+              Guardar nueva clinica
+            </button>
+          </form>
+
+          {/* DEBAJO: CLINICAS CREADAS CON EDICION INTERNA (LAPIZ) */}
+          <div
+            style={{
+              backgroundColor: BRAND.surface,
+              border: `1px solid ${BRAND.border}`,
+              borderRadius: '8px',
+              padding: '16px',
+            }}
+          >
+            <h2
+              style={{
+                margin: '0 0 10px',
+                fontSize: '14px',
+                fontWeight: 600,
+                color: BRAND.primary,
+              }}
+            >
+              Clinicas creadas
+            </h2>
+
+            <div
+              style={{
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '10px',
               }}
             >
-              <h2
-                style={{
-                  margin: 0,
-                  fontSize: '14px',
-                  fontWeight: 600,
-                  color: BRAND.primary,
-                }}
-              >
-                Editar datos de clinica
-              </h2>
-              <select
-                value={editClinicaId}
-                onChange={(e) => {
-                  const found = clinicas.find((c) => c.id === e.target.value);
-                  if (found) cargarFormularioEdicion(found);
-                }}
-                style={inputStyle}
-              >
-                {clinicas.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {`${c.codigo} - ${c.nombre}`}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="text"
-                value={editNombre}
-                onChange={(e) => setEditNombre(e.target.value)}
-                placeholder="Nombre *"
-                required
-                style={inputStyle}
-              />
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr',
-                  gap: '8px',
-                }}
-              >
-                <input
-                  type="text"
-                  value={editCodigo}
-                  onChange={(e) => setEditCodigo(e.target.value)}
-                  placeholder="Codigo"
-                  style={inputStyle}
-                />
-                <input
-                  type="text"
-                  value={editTelefono}
-                  onChange={(e) => setEditTelefono(e.target.value)}
-                  placeholder="Telefono"
-                  style={inputStyle}
-                />
-              </div>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr',
-                  gap: '8px',
-                }}
-              >
-                <input
-                  type="text"
-                  value={editCiudad}
-                  onChange={(e) => setEditCiudad(e.target.value)}
-                  placeholder="Ciudad"
-                  style={inputStyle}
-                />
-                <input
-                  type="text"
-                  value={editDireccion}
-                  onChange={(e) => setEditDireccion(e.target.value)}
-                  placeholder="Direccion"
-                  style={inputStyle}
-                />
-              </div>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr',
-                  gap: '8px',
-                }}
-              >
-                <input
-                  type="number"
-                  min={0}
-                  max={23}
-                  value={editHoraInicio}
-                  onChange={(e) => setEditHoraInicio(Number(e.target.value))}
-                  placeholder="Hora inicio"
-                  style={inputStyle}
-                />
-                <input
-                  type="number"
-                  min={1}
-                  max={24}
-                  value={editHoraFin}
-                  onChange={(e) => setEditHoraFin(Number(e.target.value))}
-                  placeholder="Hora fin"
-                  style={inputStyle}
-                />
-              </div>
-              <button
-                type="submit"
-                style={{
-                  height: '34px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  backgroundColor: BRAND.primaryDark,
-                  color: '#ffffff',
-                  border: 'none',
-                  borderRadius: '6px',
-                  cursor: 'pointer',
-                }}
-              >
-                Guardar cambios de clinica
-              </button>
-            </form>
+              {clinicas.map((cl) => {
+                const esActiva = cl.id === clinicaActivaId;
+                const estaEditando = editandoClinicaId === cl.id;
+
+                return (
+                  <div
+                    key={cl.id}
+                    style={{
+                      padding: '12px',
+                      borderRadius: '6px',
+                      backgroundColor: BRAND.panelBg,
+                      border: `1px solid ${
+                        esActiva ? BRAND.primary : BRAND.border
+                      }`,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '10px',
+                      }}
+                    >
+                      <div>
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <span
+                            style={{
+                              fontSize: '10px',
+                              fontWeight: 700,
+                              padding: '2px 8px',
+                              borderRadius: '999px',
+                              backgroundColor: esActiva
+                                ? BRAND.primary
+                                : BRAND.softBg,
+                              color: esActiva ? '#ffffff' : BRAND.primaryDark,
+                            }}
+                          >
+                            {esActiva ? `${cl.codigo} - ACTIVA` : cl.codigo}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '13px',
+                              fontWeight: 600,
+                              color: BRAND.ink,
+                            }}
+                          >
+                            {cl.nombre}
+                          </span>
+                          <span style={{ fontSize: '11px', color: BRAND.muted }}>
+                            {`${cl.horaInicio}:00 - ${cl.horaFin}:00`}
+                          </span>
+                        </div>
+
+                        <div
+                          style={{
+                            fontSize: '11px',
+                            color: BRAND.muted,
+                            marginTop: '3px',
+                          }}
+                        >
+                          {`${cl.ciudad ? `${cl.ciudad} - ` : ''}${
+                            cl.direccion || 'Sin direccion'
+                          }${cl.telefono ? ` · Tel: ${cl.telefono}` : ''}`}
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => seleccionarClinicaActiva(cl.id)}
+                          style={{
+                            height: '30px',
+                            padding: '0 12px',
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            borderRadius: '6px',
+                            cursor: 'pointer',
+                            backgroundColor: esActiva
+                              ? BRAND.softBg
+                              : BRAND.primary,
+                            color: esActiva ? BRAND.primaryDark : '#ffffff',
+                            border: `1px solid ${
+                              esActiva ? BRAND.soft : BRAND.primaryDark
+                            }`,
+                          }}
+                        >
+                          {esActiva ? 'Activa' : 'Activar'}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => abrirEdicionClinica(cl)}
+                          aria-label={`Editar ${cl.nombre}`}
+                          title="Editar clinica"
+                          style={{
+                            height: '30px',
+                            width: '34px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontSize: '13px',
+                            borderRadius: '6px',
+                            cursor: 'pointer',
+                            backgroundColor: estaEditando
+                              ? BRAND.softBg
+                              : BRAND.surface,
+                            color: estaEditando ? BRAND.primaryDark : BRAND.ink,
+                            border: `1px solid ${
+                              estaEditando ? BRAND.primary : BRAND.borderStrong
+                            }`,
+                          }}
+                        >
+                          ✎
+                        </button>
+                      </div>
+                    </div>
+
+                    {estaEditando ? (
+                      <form
+                        onSubmit={(e) => guardarEdicionClinica(e, cl.id)}
+                        style={{
+                          paddingTop: '10px',
+                          borderTop: `1px solid ${BRAND.border}`,
+                          display: 'grid',
+                          gridTemplateColumns:
+                            'repeat(auto-fit, minmax(150px, 1fr))',
+                          gap: '8px',
+                          alignItems: 'center',
+                        }}
+                      >
+                        <input
+                          type="text"
+                          value={editNombre}
+                          onChange={(e) => setEditNombre(e.target.value)}
+                          placeholder="Nombre *"
+                          required
+                          style={inputStyle}
+                        />
+                        <input
+                          type="text"
+                          value={editCodigo}
+                          onChange={(e) => setEditCodigo(e.target.value)}
+                          placeholder="Codigo"
+                          style={inputStyle}
+                        />
+                        <input
+                          type="text"
+                          value={editTelefono}
+                          onChange={(e) => setEditTelefono(e.target.value)}
+                          placeholder="Telefono"
+                          style={inputStyle}
+                        />
+                        <input
+                          type="text"
+                          value={editCiudad}
+                          onChange={(e) => setEditCiudad(e.target.value)}
+                          placeholder="Ciudad"
+                          style={inputStyle}
+                        />
+                        <input
+                          type="text"
+                          value={editDireccion}
+                          onChange={(e) => setEditDireccion(e.target.value)}
+                          placeholder="Direccion"
+                          style={inputStyle}
+                        />
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: '1fr 1fr',
+                            gap: '6px',
+                          }}
+                        >
+                          <input
+                            type="number"
+                            min={0}
+                            max={23}
+                            value={editHoraInicio}
+                            onChange={(e) =>
+                              setEditHoraInicio(Number(e.target.value))
+                            }
+                            style={inputStyle}
+                          />
+                          <input
+                            type="number"
+                            min={1}
+                            max={24}
+                            value={editHoraFin}
+                            onChange={(e) =>
+                              setEditHoraFin(Number(e.target.value))
+                            }
+                            style={inputStyle}
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          style={{
+                            height: '34px',
+                            fontSize: '12px',
+                            fontWeight: 600,
+                            backgroundColor: BRAND.primaryDark,
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '6px',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Guardar
+                        </button>
+                      </form>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       ) : (
