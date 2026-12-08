@@ -76,16 +76,18 @@ export function EntradaClinica() {
 
       if (rawCuentas !== null) {
         const parsed = JSON.parse(rawCuentas);
-        validCuentas = Array.isArray(parsed) ? parsed : [];
+        validCuentas =
+          Array.isArray(parsed) && parsed.length > 0
+            ? parsed
+            : CUENTAS_INICIALES;
       } else {
         validCuentas = CUENTAS_INICIALES;
-        try {
-          localStorage.setItem(
-            STORAGE_CUENTAS_KEY,
-            JSON.stringify(CUENTAS_INICIALES)
-          );
-        } catch {}
       }
+
+      try {
+        localStorage.setItem(STORAGE_CUENTAS_KEY, JSON.stringify(validCuentas));
+      } catch {}
+
       setCuentas(validCuentas);
 
       setUsuarioId((prev) =>
