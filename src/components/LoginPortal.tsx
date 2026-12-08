@@ -55,17 +55,26 @@ export function LoginPortal() {
       setClinicas(clinicasValidas);
 
       const rawCuentas = localStorage.getItem(STORAGE_CUENTAS_KEY);
+      let lista: CuentaAcceso[];
+
       if (rawCuentas !== null) {
         const parsed = JSON.parse(rawCuentas);
-        const lista = Array.isArray(parsed) ? parsed : CUENTAS_INICIALES;
-        setCuentas(lista);
-        setCuentaId((prev) =>
-          lista.some((c) => c.id === prev) ? prev : lista[0]?.id || ''
-        );
+        lista =
+          Array.isArray(parsed) && parsed.length > 0
+            ? parsed
+            : CUENTAS_INICIALES;
       } else {
-        setCuentas(CUENTAS_INICIALES);
-        localStorage.setItem(STORAGE_CUENTAS_KEY, JSON.stringify(CUENTAS_INICIALES));
+        lista = CUENTAS_INICIALES;
       }
+
+      setCuentas(lista);
+      try {
+        localStorage.setItem(STORAGE_CUENTAS_KEY, JSON.stringify(lista));
+      } catch {}
+
+      setCuentaId((prev) =>
+        lista.some((c) => c.id === prev) ? prev : lista[0]?.id || ''
+      );
     } catch {}
   }, []);
 
