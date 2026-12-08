@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import {
   CLINICAS_INICIALES,
   ClinicaItem,
@@ -82,12 +81,12 @@ const BRAND = {
 };
 
 export function LoginPortal() {
-  const router = useRouter();
   const [clinicas, setClinicas] = useState<ClinicaItem[]>(CLINICAS_INICIALES);
   const [cuentas, setCuentas] = useState<CuentaAcceso[]>(CUENTAS_INICIALES);
   const [cuentaId, setCuentaId] = useState<string>(CUENTAS_INICIALES[0].id);
   const [password, setPassword] = useState<string>('');
   const [errorPass, setErrorPass] = useState<string | null>(null);
+  const [entrando, setEntrando] = useState<boolean>(false);
 
   const cargarEstadoLocal = useCallback(() => {
     try {
@@ -126,7 +125,7 @@ export function LoginPortal() {
   }, [cargarEstadoLocal]);
 
   const cuentaSeleccionada =
-    cuentas.find((c) => c.id === cuentaId) || cuentas[0];
+    cuentas.find((c) => c.id === cuentaId) || cuentas[0] || CUENTAS_INICIALES[0];
 
   const clinicasDisponibles =
     cuentaSeleccionada?.rol === 'GESTOR'
@@ -143,14 +142,8 @@ export function LoginPortal() {
     setErrorPass(null);
   }
 
-  function handleLogin(e: React.FormEvent) {
-    e.preventDefault();
+  function ejecutarAcceso() {
     setErrorPass(null);
-
-    if (!cuentaSeleccionada) {
-      setErrorPass('Selecciona una cuenta válida.');
-      return;
-    }
 
     if (passRequerida) {
       if (!password) {
@@ -163,7 +156,9 @@ export function LoginPortal() {
       }
     }
 
-    let targetClinica = '';
+    setEntrando(true);
+
+    let targetClinica = clinicasDisponibles[0]?.id || clinicas[0]?.id || 'clinica-1';
     try {
       const savedActive = localStorage.getItem(STORAGE_CLINICA_ACTIVA_KEY);
       if (
@@ -171,32 +166,39 @@ export function LoginPortal() {
         clinicasDisponibles.some((cl) => cl.id === savedActive)
       ) {
         targetClinica = savedActive;
-      } else {
-        targetClinica = clinicasDisponibles[0]?.id || clinicas[0]?.id || '';
       }
 
-      localStorage.setItem(
-        STORAGE_SESION_ACTIVA_KEY,
-        JSON.stringify({
-          cuentaId: cuentaSeleccionada.id,
-          rol: cuentaSeleccionada.rol,
-          nombre: cuentaSeleccionada.nombre,
-          clinicaId: targetClinica,
-          secciones: cuentaSeleccionada.seccionesPermitidas,
-        })
-      );
-      if (targetClinica) {
-        localStorage.setItem(STORAGE_CLINICA_ACTIVA_KEY, targetClinica);
-      }
+      const payloadSesion = {
+        cuentaId: cuentaSeleccionada.id,
+        usuarioId: cuentaSeleccionada.id,
+        rol: cuentaSeleccionada.rol,
+        nombre: cuentaSeleccionada.nombre,
+        clinicaId: targetClinica,
+        secciones: cuentaSeleccionada.seccionesPermitidas,
+        seccionesPermitidas: cuentaSeleccionada.seccionesPermitidas,
+        clinicasPermitidas:
+          cuentaSeleccionada.rol === 'GESTOR'
+            ? clinicas.map((c) => c.id)
+            : cuentaSeleccionada.clinicasPermitidas,
+      };
+
+      const rawSesion = JSON.stringify(payloadSesion);
+      localStorage.setItem(STORAGE_SESION_ACTIVA_KEY, rawSesion);
+      localStorage.setItem('murillo_sesion_activa', rawSesion);
+      localStorage.setItem(STORAGE_CLINICA_ACTIVA_KEY, targetClinica);
       window.dispatchEvent(new Event('murillo-clinica-changed'));
       window.dispatchEvent(new Event('murillo-sesion-changed'));
     } catch {}
 
-    if (cuentaSeleccionada.rol === 'GESTOR') {
-      router.push('/gestor');
-    } else {
-      router.push('/inicio-profesional');
-    }
+    const destino =
+      cuentaSeleccionada.rol === 'GESTOR' ? '/gestor' : '/inicio-profesional';
+
+    window.location.assign(destino);
+  }
+
+  function handleLogin(e: React.FormEvent) {
+    e.preventDefault();
+    ejecutarAcceso();
   }
 
   return (
@@ -335,6 +337,7 @@ export function LoginPortal() {
 
         <button
           type="submit"
+          disabled={entrando}
           style={{
             width: '100%',
             height: '38px',
@@ -344,10 +347,10 @@ export function LoginPortal() {
             backgroundColor: BRAND.primary,
             border: `1px solid ${BRAND.primaryDark}`,
             borderRadius: '6px',
-            cursor: 'pointer',
+            cursor: entrando ? 'wait' : 'pointer',
           }}
         >
-          Entrar
+          {entrando ? 'Entrando...' : 'Entrar'}
         </button>
       </form>
     </div>
