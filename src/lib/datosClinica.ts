@@ -44,10 +44,6 @@ export interface CuentaAcceso {
   seccionesPermitidas: SeccionIndice[];
 }
 
-// ============================================================================
-// PILAR 01 / PILAR 02 · PACIENTES, AGENDA, HISTORIA CLÍNICA Y TETOQUE
-// ============================================================================
-
 export interface Paciente {
   id: string;
   nombre: string;
@@ -98,10 +94,10 @@ export interface SeguimientoTetoque {
 
 export interface CitaAgenda {
   id: string;
-  pacienteId: string; // Obligatorio: debe existir en Pacientes
+  pacienteId: string;
   clinicaId: string;
-  fecha: string; // YYYY-MM-DD
-  hora: string; // HH:mm
+  fecha: string;
+  hora: string;
   duracionMin: number;
   profesional: string;
   sillon: string;
