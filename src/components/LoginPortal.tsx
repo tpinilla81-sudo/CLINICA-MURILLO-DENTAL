@@ -3,69 +3,21 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   CLINICAS_INICIALES,
+  CUENTAS_INICIALES,
   ClinicaItem,
+  CuentaAcceso,
   STORAGE_CLINICAS_KEY,
   STORAGE_CLINICA_ACTIVA_KEY,
-} from './ClinicasManager';
+  STORAGE_CUENTAS_KEY,
+  STORAGE_SESION_ACTIVA_KEY,
+} from '@/lib/datosClinica';
 
-export type SeccionIndice =
-  | 'agenda'
-  | 'pacientes'
-  | 'presupuestos'
-  | 'operativa'
-  | 'clinicas';
-
-export interface CuentaAcceso {
-  id: string;
-  nombre: string;
-  rol: 'GESTOR' | 'PROFESIONAL';
-  especialidadOrCargo: string;
-  password?: string;
-  clinicasPermitidas: string[];
-  seccionesPermitidas: SeccionIndice[];
-}
-
-export const STORAGE_CUENTAS_KEY = 'murillo_cuentas_permisos_v1';
-export const STORAGE_SESION_ACTIVA_KEY = 'murillo_sesion_activa_v1';
-
-export const CUENTAS_INICIALES: CuentaAcceso[] = [
-  {
-    id: 'cuenta-gestor',
-    nombre: 'Gestor General',
-    rol: 'GESTOR',
-    especialidadOrCargo: 'Dirección y Administración Multiclínica',
-    password: '',
-    clinicasPermitidas: [],
-    seccionesPermitidas: ['agenda', 'pacientes', 'presupuestos', 'operativa', 'clinicas'],
-  },
-  {
-    id: 'cuenta-pablo',
-    nombre: 'Dr. Pablo Murillo',
-    rol: 'PROFESIONAL',
-    especialidadOrCargo: 'Implantología y Cirugía',
-    password: '',
-    clinicasPermitidas: ['clinica-zaragoza-madrid', 'clinica-cortes-navarra'],
-    seccionesPermitidas: ['agenda', 'pacientes', 'presupuestos'],
-  },
-  {
-    id: 'cuenta-diego',
-    nombre: 'Dr. Diego',
-    rol: 'PROFESIONAL',
-    especialidadOrCargo: 'Ortodoncia e Invisalign',
-    password: '',
-    clinicasPermitidas: ['clinica-zaragoza-madrid'],
-    seccionesPermitidas: ['agenda', 'pacientes'],
-  },
-  {
-    id: 'cuenta-patricia',
-    nombre: 'Dra. Patricia',
-    rol: 'PROFESIONAL',
-    especialidadOrCargo: 'Odontología Conservadora y Estética',
-    password: '',
-    clinicasPermitidas: ['clinica-zaragoza-cadena'],
-    seccionesPermitidas: ['agenda', 'pacientes', 'presupuestos', 'operativa'],
-  },
-];
+export type { SeccionIndice, CuentaAcceso } from '@/lib/datosClinica';
+export {
+  CUENTAS_INICIALES,
+  STORAGE_CUENTAS_KEY,
+  STORAGE_SESION_ACTIVA_KEY,
+} from '@/lib/datosClinica';
 
 const BRAND = {
   primary: '#0e848d',
@@ -90,25 +42,27 @@ export function LoginPortal() {
 
   const cargarEstadoLocal = useCallback(() => {
     try {
-      const rawClinicas = localStorage.getItem(STORAGE_CLINICAS_KEY);
+      const rawClinicas =
+        localStorage.getItem(STORAGE_CLINICAS_KEY) ||
+        localStorage.getItem('murillo_clinicas');
       const listClinicas: ClinicaItem[] = rawClinicas
         ? JSON.parse(rawClinicas)
         : CLINICAS_INICIALES;
-      const validClinicas =
+      setClinicas(
         Array.isArray(listClinicas) && listClinicas.length
           ? listClinicas
-          : CLINICAS_INICIALES;
-      setClinicas(validClinicas);
+          : CLINICAS_INICIALES
+      );
 
       const rawCuentas = localStorage.getItem(STORAGE_CUENTAS_KEY);
       const listCuentas: CuentaAcceso[] = rawCuentas
         ? JSON.parse(rawCuentas)
         : CUENTAS_INICIALES;
-      const validCuentas =
+      setCuentas(
         Array.isArray(listCuentas) && listCuentas.length
           ? listCuentas
-          : CUENTAS_INICIALES;
-      setCuentas(validCuentas);
+          : CUENTAS_INICIALES
+      );
     } catch {}
   }, []);
 
@@ -142,7 +96,8 @@ export function LoginPortal() {
     setErrorPass(null);
   }
 
-  function ejecutarAcceso() {
+  function handleLogin(e: React.FormEvent) {
+    e.preventDefault();
     setErrorPass(null);
 
     if (passRequerida) {
@@ -157,7 +112,6 @@ export function LoginPortal() {
     }
 
     setEntrando(true);
-
     let targetClinica = clinicasDisponibles[0]?.id || clinicas[0]?.id || 'clinica-1';
     try {
       const savedActive = localStorage.getItem(STORAGE_CLINICA_ACTIVA_KEY);
@@ -190,15 +144,9 @@ export function LoginPortal() {
       window.dispatchEvent(new Event('murillo-sesion-changed'));
     } catch {}
 
-    const destino =
-      cuentaSeleccionada.rol === 'GESTOR' ? '/gestor' : '/inicio-profesional';
-
-    window.location.assign(destino);
-  }
-
-  function handleLogin(e: React.FormEvent) {
-    e.preventDefault();
-    ejecutarAcceso();
+    window.location.assign(
+      cuentaSeleccionada.rol === 'GESTOR' ? '/gestor' : '/inicio-profesional'
+    );
   }
 
   return (
@@ -356,3 +304,5 @@ export function LoginPortal() {
     </div>
   );
 }
+
+export default LoginPortal;
