@@ -1,29 +1,43 @@
-import { neon } from '@neondatabase/serverless';
+import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { Pool } from 'pg';
 
-type SqlRow = Record<string, unknown>;
-type SqlTagged = (
-  strings: TemplateStringsArray,
-  ...values: unknown[]
-) => Promise<SqlRow[]>;
+const globalForDb = globalThis as unknown as {
+  prisma?: PrismaClient;
+  pgPool?: Pool;
+};
 
-let clienteSql: SqlTagged | null = null;
-
-function obtenerSql(): SqlTagged {
+function crearPrismaClient(): PrismaClient {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString || !connectionString.trim()) {
     throw new Error('Falta DATABASE_URL en las variables de entorno.');
   }
 
-  if (!clienteSql) {
-    clienteSql = neon(connectionString) as unknown as SqlTagged;
+  const pool =
+    globalForDb.pgPool ??
+    new Pool({
+      connectionString,
+    });
+
+  if (process.env.NODE_ENV !== 'production') {
+    globalForDb.pgPool = pool;
   }
 
-  return clienteSql;
+  const adapter = new PrismaPg(pool);
+  return new PrismaClient({ adapter });
 }
 
-export const sql: SqlTagged = (
-  strings: TemplateStringsArray,
-  ...values: unknown[]
-) => {
-  return obtenerSql()(strings, ...values);
-};
+export function getPrisma(): PrismaClient {
+  if (!globalForDb.prisma) {
+    globalForDb.prisma = crearPrismaClient();
+  }
+  return globalForDb.prisma;
+}
+
+export const prisma: PrismaClient = new Proxy({} as PrismaClient, {
+  get(_target, prop, receiver) {
+    const client = getPrisma();
+    const value = Reflect.get(client, prop, client);
+    return typeof value === 'function' ? value.bind(client) : value;
+  },
+});
