@@ -39,6 +39,7 @@ export interface CuentaAcceso {
   rol: 'GESTOR' | 'PROFESIONAL';
   especialidadOrCargo: string;
   password?: string;
+  activo?: boolean;
   clinicasPermitidas: string[];
   seccionesPermitidas: SeccionIndice[];
 }
@@ -134,6 +135,7 @@ export const CUENTAS_INICIALES: CuentaAcceso[] = [
     rol: 'GESTOR',
     especialidadOrCargo: 'Dirección y Administración Multiclínica',
     password: '',
+    activo: true,
     clinicasPermitidas: [],
     seccionesPermitidas: ['agenda', 'pacientes', 'presupuestos', 'operativa', 'clinicas'],
   },
@@ -143,6 +145,7 @@ export const CUENTAS_INICIALES: CuentaAcceso[] = [
     rol: 'PROFESIONAL',
     especialidadOrCargo: 'Implantología y Cirugía',
     password: '',
+    activo: true,
     clinicasPermitidas: ['clinica-zaragoza-madrid', 'clinica-cortes-navarra'],
     seccionesPermitidas: ['agenda', 'pacientes', 'presupuestos'],
   },
@@ -152,6 +155,7 @@ export const CUENTAS_INICIALES: CuentaAcceso[] = [
     rol: 'PROFESIONAL',
     especialidadOrCargo: 'Ortodoncia e Invisalign',
     password: '',
+    activo: true,
     clinicasPermitidas: ['clinica-zaragoza-madrid'],
     seccionesPermitidas: ['agenda', 'pacientes'],
   },
@@ -161,6 +165,7 @@ export const CUENTAS_INICIALES: CuentaAcceso[] = [
     rol: 'PROFESIONAL',
     especialidadOrCargo: 'Odontología Conservadora y Estética',
     password: '',
+    activo: true,
     clinicasPermitidas: ['clinica-zaragoza-cadena'],
     seccionesPermitidas: ['agenda', 'pacientes', 'presupuestos', 'operativa'],
   },
