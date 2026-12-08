@@ -19,12 +19,10 @@ interface AuthGuardProps {
 const SESION_POR_DEFECTO: SesionActiva = {
   nombre: 'Gestor',
   rol: 'GESTOR',
-  secciones: ['agenda', 'clinicas', 'profesionales'],
+  secciones: ['agenda', 'clinicas', 'profesionales', 'pacientes', 'presupuestos', 'operativa'],
 };
 
-export function AuthGuard({
-  children,
-}: AuthGuardProps) {
+export function AuthGuard({ children }: AuthGuardProps) {
   const [listo, setListo] = useState<boolean>(false);
 
   useEffect(() => {
