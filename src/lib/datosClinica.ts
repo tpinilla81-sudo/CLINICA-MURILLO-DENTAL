@@ -1,0 +1,146 @@
+export type SeccionIndice =
+  | 'agenda'
+  | 'pacientes'
+  | 'presupuestos'
+  | 'operativa'
+  | 'clinicas';
+
+export interface ProfesionalClinica {
+  id: string;
+  nombre: string;
+  especialidad?: string;
+}
+
+export interface DespachoClinica {
+  id: string;
+  nombre: string;
+  tipo?: string;
+}
+
+export interface ClinicaItem {
+  id: string;
+  codigo: string;
+  nombre: string;
+  ciudad: string;
+  direccion: string;
+  telefono: string;
+  activa: boolean;
+  horaInicio: number;
+  horaFin: number;
+  profesionales: ProfesionalClinica[];
+  despachos: DespachoClinica[];
+  integrantes?: string[];
+}
+
+export interface CuentaAcceso {
+  id: string;
+  nombre: string;
+  rol: 'GESTOR' | 'PROFESIONAL';
+  especialidadOrCargo: string;
+  password?: string;
+  clinicasPermitidas: string[];
+  seccionesPermitidas: SeccionIndice[];
+}
+
+export const STORAGE_CLINICAS_KEY = 'murillo_clinicas_v1';
+export const STORAGE_CLINICA_ACTIVA_KEY = 'murillo_clinica_activa_v1';
+export const STORAGE_CUENTAS_KEY = 'murillo_cuentas_permisos_v1';
+export const STORAGE_SESION_ACTIVA_KEY = 'murillo_sesion_activa_v1';
+
+export const CLINICAS_INICIALES: ClinicaItem[] = [
+  {
+    id: 'clinica-zaragoza-madrid',
+    codigo: 'ZGM',
+    nombre: 'Clínica Zaragoza - Madrid',
+    ciudad: 'Zaragoza',
+    direccion: 'Pº Independencia / Zona Centro',
+    telefono: '976 000 101',
+    activa: true,
+    horaInicio: 9,
+    horaFin: 20,
+    profesionales: [
+      { id: 'prof-pablo', nombre: 'Dr. Pablo Murillo', especialidad: 'Implantología y Cirugía' },
+      { id: 'prof-diego', nombre: 'Dr. Diego', especialidad: 'Ortodoncia e Invisalign' },
+    ],
+    despachos: [
+      { id: 'gab-1', nombre: 'Gabinete 1', tipo: 'General' },
+      { id: 'gab-2', nombre: 'Gabinete 2', tipo: 'Cirugía' },
+    ],
+    integrantes: [],
+  },
+  {
+    id: 'clinica-cortes-navarra',
+    codigo: 'CRT',
+    nombre: 'Clínica Cortés - Navarra',
+    ciudad: 'Cortes / Tudela (Navarra)',
+    direccion: 'Zona Ribera - Navarra',
+    telefono: '948 000 102',
+    activa: true,
+    horaInicio: 9,
+    horaFin: 20,
+    profesionales: [
+      { id: 'prof-pablo', nombre: 'Dr. Pablo Murillo', especialidad: 'Implantología y Cirugía' },
+    ],
+    despachos: [
+      { id: 'gab-crt-1', nombre: 'Gabinete 1', tipo: 'General' },
+    ],
+    integrantes: [],
+  },
+  {
+    id: 'clinica-zaragoza-cadena',
+    codigo: 'ZGC',
+    nombre: 'Clínica Zaragoza - Cadena',
+    ciudad: 'Zaragoza',
+    direccion: 'Sector Cadena',
+    telefono: '976 000 103',
+    activa: true,
+    horaInicio: 9,
+    horaFin: 20,
+    profesionales: [
+      { id: 'prof-patricia', nombre: 'Dra. Patricia', especialidad: 'Odontología Conservadora y Estética' },
+    ],
+    despachos: [
+      { id: 'gab-zgc-1', nombre: 'Gabinete 1', tipo: 'Estética' },
+    ],
+    integrantes: [],
+  },
+];
+
+export const CUENTAS_INICIALES: CuentaAcceso[] = [
+  {
+    id: 'cuenta-gestor',
+    nombre: 'Gestor General',
+    rol: 'GESTOR',
+    especialidadOrCargo: 'Dirección y Administración Multiclínica',
+    password: '',
+    clinicasPermitidas: [],
+    seccionesPermitidas: ['agenda', 'pacientes', 'presupuestos', 'operativa', 'clinicas'],
+  },
+  {
+    id: 'cuenta-pablo',
+    nombre: 'Dr. Pablo Murillo',
+    rol: 'PROFESIONAL',
+    especialidadOrCargo: 'Implantología y Cirugía',
+    password: '',
+    clinicasPermitidas: ['clinica-zaragoza-madrid', 'clinica-cortes-navarra'],
+    seccionesPermitidas: ['agenda', 'pacientes', 'presupuestos'],
+  },
+  {
+    id: 'cuenta-diego',
+    nombre: 'Dr. Diego',
+    rol: 'PROFESIONAL',
+    especialidadOrCargo: 'Ortodoncia e Invisalign',
+    password: '',
+    clinicasPermitidas: ['clinica-zaragoza-madrid'],
+    seccionesPermitidas: ['agenda', 'pacientes'],
+  },
+  {
+    id: 'cuenta-patricia',
+    nombre: 'Dra. Patricia',
+    rol: 'PROFESIONAL',
+    especialidadOrCargo: 'Odontología Conservadora y Estética',
+    password: '',
+    clinicasPermitidas: ['clinica-zaragoza-cadena'],
+    seccionesPermitidas: ['agenda', 'pacientes', 'presupuestos', 'operativa'],
+  },
+];
