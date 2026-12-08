@@ -5,14 +5,14 @@ import Link from 'next/link';
 import { AuthGuard } from '@/components/AuthGuard';
 import { GestorSesionInactividad } from '@/components/GestorSesionInactividad';
 import { VisorAuditoriaGestor } from '@/components/VisorAuditoriaGestor';
-import { PanelTransicionBackend } from '@/components/PanelTransicionBackend';
 import {
   CLINICAS_INICIALES,
   ClinicaItem,
   STORAGE_CLINICAS_KEY,
   STORAGE_CLINICA_ACTIVA_KEY,
 } from '@/components/ClinicasManager';
-import { STORAGE_SESION_ACTIVA_KEY } from '@/components/LoginPortal';
+
+const STORAGE_SESION_RESPALDO = 'murillo_sesion_activa';
 
 function ClinicasContenido() {
   const [clinicas, setClinicas] = useState<ClinicaItem[]>(CLINICAS_INICIALES);
@@ -34,7 +34,7 @@ function ClinicasContenido() {
         setClinicaActivaId(listaCli[0].id);
       }
 
-      const rawSes = localStorage.getItem(STORAGE_SESION_ACTIVA_KEY);
+      const rawSes = localStorage.getItem(STORAGE_SESION_RESPALDO);
       if (rawSes) {
         const ses = JSON.parse(rawSes) as { nombre?: string; rol?: string; clinicaId?: string };
         if (ses.nombre) setUsuarioNombre(ses.nombre);
@@ -117,8 +117,6 @@ function ClinicasContenido() {
       </section>
 
       <VisorAuditoriaGestor soloClinicaActivaId={clinicaActivaId} />
-
-      <PanelTransicionBackend />
     </main>
   );
 }
