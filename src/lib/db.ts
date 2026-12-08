@@ -1,6 +1,6 @@
 import { neon } from '@neondatabase/serverless';
 
-type QueryFn = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown>;
+type QueryFn = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Record<string, unknown>[]>;
 
 let clienteSql: QueryFn | null = null;
 
@@ -15,6 +15,6 @@ function obtenerCliente(): QueryFn {
   return clienteSql;
 }
 
-export const sql = ((strings: TemplateStringsArray, ...values: unknown[]) => {
+export const sql: QueryFn = (strings: TemplateStringsArray, ...values: unknown[]) => {
   return obtenerCliente()(strings, ...values);
-}) as unknown as ReturnType<typeof neon>;
+};
