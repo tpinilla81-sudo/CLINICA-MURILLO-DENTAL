@@ -48,38 +48,48 @@ export function LoginPortal() {
       const listClinicas: ClinicaItem[] = rawClinicas
         ? JSON.parse(rawClinicas)
         : CLINICAS_INICIALES;
-      setClinicas(
+      const clinicasValidas =
         Array.isArray(listClinicas) && listClinicas.length
           ? listClinicas
-          : CLINICAS_INICIALES
-      );
+          : CLINICAS_INICIALES;
+      setClinicas(clinicasValidas);
 
       const rawCuentas = localStorage.getItem(STORAGE_CUENTAS_KEY);
-      const listCuentas: CuentaAcceso[] = rawCuentas
-        ? JSON.parse(rawCuentas)
-        : CUENTAS_INICIALES;
-      setCuentas(
-        Array.isArray(listCuentas) && listCuentas.length
-          ? listCuentas
-          : CUENTAS_INICIALES
-      );
+      if (rawCuentas !== null) {
+        const parsed = JSON.parse(rawCuentas);
+        const lista = Array.isArray(parsed) ? parsed : CUENTAS_INICIALES;
+        setCuentas(lista);
+        setCuentaId((prev) =>
+          lista.some((c) => c.id === prev) ? prev : lista[0]?.id || ''
+        );
+      } else {
+        setCuentas(CUENTAS_INICIALES);
+        localStorage.setItem(STORAGE_CUENTAS_KEY, JSON.stringify(CUENTAS_INICIALES));
+      }
     } catch {}
   }, []);
 
   useEffect(() => {
     cargarEstadoLocal();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') cargarEstadoLocal();
+    };
     window.addEventListener('storage', cargarEstadoLocal);
+    window.addEventListener('focus', cargarEstadoLocal);
     window.addEventListener('murillo-clinica-changed', cargarEstadoLocal);
     window.addEventListener('murillo-sesion-changed', cargarEstadoLocal);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.removeEventListener('storage', cargarEstadoLocal);
+      window.removeEventListener('focus', cargarEstadoLocal);
       window.removeEventListener('murillo-clinica-changed', cargarEstadoLocal);
       window.removeEventListener('murillo-sesion-changed', cargarEstadoLocal);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [cargarEstadoLocal]);
 
   const cuentaSeleccionada =
-    cuentas.find((c) => c.id === cuentaId) || cuentas[0] || CUENTAS_INICIALES[0];
+    cuentas.find((c) => c.id === cuentaId) || cuentas[0] || null;
 
   const clinicasDisponibles =
     cuentaSeleccionada?.rol === 'GESTOR'
@@ -99,6 +109,7 @@ export function LoginPortal() {
   function handleLogin(e: React.FormEvent) {
     e.preventDefault();
     setErrorPass(null);
+    if (!cuentaSeleccionada) return;
 
     if (passRequerida) {
       if (!password) {
@@ -196,8 +207,9 @@ export function LoginPortal() {
           <select
             id="login-cuenta-select"
             name="cuentaId"
-            value={cuentaId}
+            value={cuentaSeleccionada?.id || ''}
             onChange={(e) => handleCuentaChange(e.target.value)}
+            disabled={cuentas.length === 0}
             style={{
               width: '100%',
               height: '38px',
@@ -276,7 +288,9 @@ export function LoginPortal() {
             color: BRAND.ink,
           }}
         >
-          {cuentaSeleccionada?.rol === 'GESTOR'
+          {!cuentaSeleccionada
+            ? 'No hay cuentas disponibles.'
+            : cuentaSeleccionada.rol === 'GESTOR'
             ? 'Acceso gestor: todas las clínicas y apartados habilitados según permisos.'
             : `Clínicas asignadas: ${
                 clinicasDisponibles.map((cl) => cl.codigo).join(', ') || 'Ninguna'
@@ -285,7 +299,7 @@ export function LoginPortal() {
 
         <button
           type="submit"
-          disabled={entrando}
+          disabled={entrando || !cuentaSeleccionada}
           style={{
             width: '100%',
             height: '38px',
