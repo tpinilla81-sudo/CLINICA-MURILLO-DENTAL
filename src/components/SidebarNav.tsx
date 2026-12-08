@@ -5,17 +5,15 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   CLINICAS_INICIALES,
-  ClinicaItem,
-  STORAGE_CLINICAS_KEY,
-  STORAGE_CLINICA_ACTIVA_KEY,
-} from './ClinicasManager';
-import {
   CUENTAS_INICIALES,
+  ClinicaItem,
   CuentaAcceso,
   SeccionIndice,
+  STORAGE_CLINICAS_KEY,
+  STORAGE_CLINICA_ACTIVA_KEY,
   STORAGE_CUENTAS_KEY,
   STORAGE_SESION_ACTIVA_KEY,
-} from './LoginPortal';
+} from '@/lib/datosClinica';
 
 interface SesionActiva {
   cuentaId: string;
@@ -36,9 +34,26 @@ const SECCION_LINKS_PROFESIONAL: {
   { seccion: 'operativa', href: '/operativa', label: 'Operativa', tag: null },
 ];
 
+const GESTOR_NAV_LINKS: {
+  href: string;
+  tab?: 'clinicas' | 'profesionales';
+  label: string;
+  tag: string | null;
+}[] = [
+  { href: '/gestor?tab=clinicas', tab: 'clinicas', label: 'Clínicas', tag: null },
+  {
+    href: '/gestor?tab=profesionales',
+    tab: 'profesionales',
+    label: 'Profesionales',
+    tag: null,
+  },
+  { href: '/agenda', label: 'Agenda', tag: 'Citas' },
+];
+
 export function SidebarNav() {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
+  const [tabActual, setTabActual] = useState<string>('clinicas');
 
   const [clinicas, setClinicas] = useState<ClinicaItem[]>(CLINICAS_INICIALES);
   const [cuentas, setCuentas] = useState<CuentaAcceso[]>(CUENTAS_INICIALES);
@@ -51,16 +66,44 @@ export function SidebarNav() {
   const [activaId, setActivaId] = useState<string>(CLINICAS_INICIALES[0].id);
 
   useEffect(() => {
+    const leerTab = () => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const tab = params.get('tab');
+        setTabActual(tab === 'profesionales' ? 'profesionales' : 'clinicas');
+      } catch {
+        setTabActual('clinicas');
+      }
+    };
+
+    leerTab();
+    window.addEventListener('popstate', leerTab);
+    window.addEventListener('murillo-gestor-vista-changed', leerTab);
+    return () => {
+      window.removeEventListener('popstate', leerTab);
+      window.removeEventListener('murillo-gestor-vista-changed', leerTab);
+    };
+  }, [pathname]);
+
+  useEffect(() => {
     const syncAll = () => {
       try {
-        const rawCli = localStorage.getItem(STORAGE_CLINICAS_KEY);
-        const listCli: ClinicaItem[] = rawCli ? JSON.parse(rawCli) : CLINICAS_INICIALES;
-        const validCli = Array.isArray(listCli) && listCli.length ? listCli : CLINICAS_INICIALES;
+        const rawCli =
+          localStorage.getItem(STORAGE_CLINICAS_KEY) ||
+          localStorage.getItem('murillo_clinicas');
+        const listCli: ClinicaItem[] = rawCli
+          ? JSON.parse(rawCli)
+          : CLINICAS_INICIALES;
+        const validCli =
+          Array.isArray(listCli) && listCli.length ? listCli : CLINICAS_INICIALES;
         setClinicas(validCli);
 
         const rawCta = localStorage.getItem(STORAGE_CUENTAS_KEY);
-        const listCta: CuentaAcceso[] = rawCta ? JSON.parse(rawCta) : CUENTAS_INICIALES;
-        const validCta = Array.isArray(listCta) && listCta.length ? listCta : CUENTAS_INICIALES;
+        const listCta: CuentaAcceso[] = rawCta
+          ? JSON.parse(rawCta)
+          : CUENTAS_INICIALES;
+        const validCta =
+          Array.isArray(listCta) && listCta.length ? listCta : CUENTAS_INICIALES;
         setCuentas(validCta);
 
         let currentSesion: SesionActiva = {
@@ -70,10 +113,13 @@ export function SidebarNav() {
           clinicaId: validCli[0].id,
         };
 
-        const rawSes = localStorage.getItem(STORAGE_SESION_ACTIVA_KEY);
+        const rawSes =
+          localStorage.getItem(STORAGE_SESION_ACTIVA_KEY) ||
+          localStorage.getItem('murillo_sesion_activa');
         if (rawSes) {
           const parsed = JSON.parse(rawSes);
-          const foundCuenta = validCta.find((c) => c.id === parsed.cuentaId) || validCta[0];
+          const foundCuenta =
+            validCta.find((c) => c.id === parsed.cuentaId) || validCta[0];
           const rolReal: 'GESTOR' | 'PROFESIONAL' =
             parsed.rol === 'GESTOR' || parsed.rol === 'PROFESIONAL'
               ? parsed.rol
@@ -89,7 +135,9 @@ export function SidebarNav() {
         setSesion(currentSesion);
 
         const savedActive =
-          localStorage.getItem(STORAGE_CLINICA_ACTIVA_KEY) || currentSesion.clinicaId;
+          localStorage.getItem(STORAGE_CLINICA_ACTIVA_KEY) ||
+          localStorage.getItem('murillo_clinica_activa') ||
+          currentSesion.clinicaId;
         const cuentaActual =
           validCta.find((c) => c.id === currentSesion.cuentaId) || validCta[0];
         const esGestorActual =
@@ -97,7 +145,9 @@ export function SidebarNav() {
 
         const permitidas = esGestorActual
           ? validCli
-          : validCli.filter((cl) => cuentaActual.clinicasPermitidas.includes(cl.id));
+          : validCli.filter((cl) =>
+              cuentaActual.clinicasPermitidas.includes(cl.id)
+            );
 
         const targetId =
           permitidas.find((cl) => cl.id === savedActive)?.id ||
@@ -128,17 +178,10 @@ export function SidebarNav() {
 
   const clinicasPermitidas = useMemo(() => {
     if (!cuentaActual || esGestor) return clinicas;
-    return clinicas.filter((cl) => cuentaActual.clinicasPermitidas.includes(cl.id));
-  }, [clinicas, cuentaActual, esGestor]);
-
-  const navItems = useMemo(() => {
-    if (esGestor) {
-      return [{ href: '/clinicas', label: 'Clínicas', tag: 'Sedes' }];
-    }
-    return SECCION_LINKS_PROFESIONAL.filter((sec) =>
-      cuentaActual?.seccionesPermitidas.includes(sec.seccion)
+    return clinicas.filter((cl) =>
+      cuentaActual.clinicasPermitidas.includes(cl.id)
     );
-  }, [cuentaActual, esGestor]);
+  }, [clinicas, cuentaActual, esGestor]);
 
   if (pathname === '/') {
     return null;
@@ -148,6 +191,7 @@ export function SidebarNav() {
     setActivaId(nextId);
     try {
       localStorage.setItem(STORAGE_CLINICA_ACTIVA_KEY, nextId);
+      localStorage.setItem('murillo_clinica_activa', nextId);
       const rawSes = localStorage.getItem(STORAGE_SESION_ACTIVA_KEY);
       if (rawSes) {
         const parsed = JSON.parse(rawSes);
@@ -159,6 +203,21 @@ export function SidebarNav() {
       window.dispatchEvent(new Event('murillo-clinica-changed'));
     } catch {}
   }
+
+  function seleccionarTabGestor(tab: 'clinicas' | 'profesionales') {
+    setTabActual(tab);
+    try {
+      const url = new URL(window.location.href);
+      url.pathname = '/gestor';
+      url.searchParams.set('tab', tab);
+      window.history.pushState({}, '', url.toString());
+      window.dispatchEvent(new Event('murillo-gestor-vista-changed'));
+    } catch {}
+  }
+
+  const profesionalLinks = SECCION_LINKS_PROFESIONAL.filter((sec) =>
+    cuentaActual?.seccionesPermitidas.includes(sec.seccion)
+  );
 
   return (
     <aside className={collapsed ? 'sidebar is-collapsed' : 'sidebar'}>
@@ -226,7 +285,9 @@ export function SidebarNav() {
             type="button"
             onClick={() => setCollapsed((prev) => !prev)}
             className="sidebar-toggle"
-            aria-label={collapsed ? 'Expandir menú lateral' : 'Contraer menú lateral'}
+            aria-label={
+              collapsed ? 'Expandir menú lateral' : 'Contraer menú lateral'
+            }
             title={collapsed ? 'Expandir menú' : 'Contraer menú'}
           >
             {collapsed ? '→' : '←'}
@@ -261,7 +322,9 @@ export function SidebarNav() {
                 marginTop: '2px',
               }}
             >
-              {esGestor ? 'Gestor · Administración de clínicas' : 'Profesional'}
+              {esGestor
+                ? 'Gestor · Administración de clínicas'
+                : 'Profesional'}
             </div>
 
             {!esGestor && (
@@ -295,7 +358,11 @@ export function SidebarNav() {
                 >
                   {clinicasPermitidas.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.codigo} · {c.nombre.replace('Clínica Dental Dr. Pablo Murillo — ', '')}
+                      {c.codigo} ·{' '}
+                      {c.nombre.replace(
+                        'Clínica Dental Dr. Pablo Murillo — ',
+                        ''
+                      )}
                     </option>
                   ))}
                 </select>
@@ -305,21 +372,79 @@ export function SidebarNav() {
         )}
 
         <nav className="sidebar-nav" aria-label="Navegación">
-          {navItems.map((item) => {
-            const isActive =
-              pathname === item.href || pathname.startsWith(`${item.href}/`);
+          {esGestor
+            ? GESTOR_NAV_LINKS.map((item) => {
+                const isActive = item.tab
+                  ? pathname === '/gestor' && tabActual === item.tab
+                  : pathname === item.href ||
+                    pathname.startsWith(`${item.href}/`);
 
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={isActive ? 'sidebar-link is-active' : 'sidebar-link'}
-              >
-                <span>{collapsed ? item.label.slice(0, 3) : item.label}</span>
-                {!collapsed && item.tag && <span className="sidebar-tag">{item.tag}</span>}
-              </Link>
-            );
-          })}
+                if (item.tab && pathname === '/gestor') {
+                  return (
+                    <button
+                      key={item.href}
+                      type="button"
+                      onClick={() => seleccionarTabGestor(item.tab!)}
+                      className={
+                        isActive ? 'sidebar-link is-active' : 'sidebar-link'
+                      }
+                      style={{
+                        width: '100%',
+                        textAlign: 'left',
+                        background: isActive ? undefined : 'transparent',
+                        border: 'none',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <span>
+                        {collapsed ? item.label.slice(0, 3) : item.label}
+                      </span>
+                      {!collapsed && item.tag && (
+                        <span className="sidebar-tag">{item.tag}</span>
+                      )}
+                    </button>
+                  );
+                }
+
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={
+                      isActive ? 'sidebar-link is-active' : 'sidebar-link'
+                    }
+                  >
+                    <span>
+                      {collapsed ? item.label.slice(0, 3) : item.label}
+                    </span>
+                    {!collapsed && item.tag && (
+                      <span className="sidebar-tag">{item.tag}</span>
+                    )}
+                  </Link>
+                );
+              })
+            : profesionalLinks.map((item) => {
+                const isActive =
+                  pathname === item.href ||
+                  pathname.startsWith(`${item.href}/`);
+
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={
+                      isActive ? 'sidebar-link is-active' : 'sidebar-link'
+                    }
+                  >
+                    <span>
+                      {collapsed ? item.label.slice(0, 3) : item.label}
+                    </span>
+                    {!collapsed && item.tag && (
+                      <span className="sidebar-tag">{item.tag}</span>
+                    )}
+                  </Link>
+                );
+              })}
         </nav>
       </div>
 
