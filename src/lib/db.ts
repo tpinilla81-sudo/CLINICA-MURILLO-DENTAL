@@ -1,43 +1,45 @@
-import { PrismaClient } from '@prisma/client';
-import { PrismaPg } from '@prisma/adapter-pg';
-import { Pool } from 'pg';
+import { Pool, QueryResultRow } from 'pg';
 
-const globalForDb = globalThis as unknown as {
-  prisma?: PrismaClient;
+type SqlRow = QueryResultRow;
+type SqlTag = (
+  strings: TemplateStringsArray,
+  ...values: unknown[]
+) => Promise<SqlRow[]>;
+
+const globalForPg = globalThis as unknown as {
   pgPool?: Pool;
 };
 
-function crearPrismaClient(): PrismaClient {
+function obtenerPool(): Pool {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString || !connectionString.trim()) {
     throw new Error('Falta DATABASE_URL en las variables de entorno.');
   }
 
-  const pool =
-    globalForDb.pgPool ??
-    new Pool({
+  if (!globalForPg.pgPool) {
+    const necesitaSsl =
+      !connectionString.includes('localhost') &&
+      !connectionString.includes('127.0.0.1');
+
+    globalForPg.pgPool = new Pool({
       connectionString,
+      ssl: necesitaSsl ? { rejectUnauthorized: false } : undefined,
     });
-
-  if (process.env.NODE_ENV !== 'production') {
-    globalForDb.pgPool = pool;
   }
 
-  const adapter = new PrismaPg(pool);
-  return new PrismaClient({ adapter });
+  return globalForPg.pgPool;
 }
 
-export function getPrisma(): PrismaClient {
-  if (!globalForDb.prisma) {
-    globalForDb.prisma = crearPrismaClient();
+export const sql: SqlTag = async (
+  strings: TemplateStringsArray,
+  ...values: unknown[]
+): Promise<SqlRow[]> => {
+  let textoSql = strings[0] ?? '';
+  for (let i = 0; i < values.length; i++) {
+    textoSql += `$${i + 1}${strings[i + 1] ?? ''}`;
   }
-  return globalForDb.prisma;
-}
 
-export const prisma: PrismaClient = new Proxy({} as PrismaClient, {
-  get(_target, prop, receiver) {
-    const client = getPrisma();
-    const value = Reflect.get(client, prop, client);
-    return typeof value === 'function' ? value.bind(client) : value;
-  },
-});
+  const pool = obtenerPool();
+  const resultado = await pool.query<SqlRow>(textoSql, values);
+  return resultado.rows;
+};
