@@ -1,20 +1,29 @@
 import { neon } from '@neondatabase/serverless';
 
-type QueryFn = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Record<string, unknown>[]>;
+type SqlRow = Record<string, unknown>;
+type SqlTagged = (
+  strings: TemplateStringsArray,
+  ...values: unknown[]
+) => Promise<SqlRow[]>;
 
-let clienteSql: QueryFn | null = null;
+let clienteSql: SqlTagged | null = null;
 
-function obtenerCliente(): QueryFn {
-  const url = process.env.DATABASE_URL;
-  if (!url || !url.trim()) {
+function obtenerSql(): SqlTagged {
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString || !connectionString.trim()) {
     throw new Error('Falta DATABASE_URL en las variables de entorno.');
   }
+
   if (!clienteSql) {
-    clienteSql = neon(url) as unknown as QueryFn;
+    clienteSql = neon(connectionString) as unknown as SqlTagged;
   }
+
   return clienteSql;
 }
 
-export const sql: QueryFn = (strings: TemplateStringsArray, ...values: unknown[]) => {
-  return obtenerCliente()(strings, ...values);
+export const sql: SqlTagged = (
+  strings: TemplateStringsArray,
+  ...values: unknown[]
+) => {
+  return obtenerSql()(strings, ...values);
 };
