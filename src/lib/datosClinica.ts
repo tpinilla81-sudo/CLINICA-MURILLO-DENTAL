@@ -9,6 +9,7 @@ export interface ProfesionalClinica {
   id: string;
   nombre: string;
   especialidad?: string;
+  color?: string;
 }
 
 export interface DespachoClinica {
@@ -59,8 +60,18 @@ export const CLINICAS_INICIALES: ClinicaItem[] = [
     horaInicio: 9,
     horaFin: 20,
     profesionales: [
-      { id: 'prof-pablo', nombre: 'Dr. Pablo Murillo', especialidad: 'Implantología y Cirugía' },
-      { id: 'prof-diego', nombre: 'Dr. Diego', especialidad: 'Ortodoncia e Invisalign' },
+      {
+        id: 'prof-pablo',
+        nombre: 'Dr. Pablo Murillo',
+        especialidad: 'Implantología y Cirugía',
+        color: '#0e848d',
+      },
+      {
+        id: 'prof-diego',
+        nombre: 'Dr. Diego',
+        especialidad: 'Ortodoncia e Invisalign',
+        color: '#2563eb',
+      },
     ],
     despachos: [
       { id: 'gab-1', nombre: 'Gabinete 1', tipo: 'General' },
@@ -79,7 +90,12 @@ export const CLINICAS_INICIALES: ClinicaItem[] = [
     horaInicio: 9,
     horaFin: 20,
     profesionales: [
-      { id: 'prof-pablo', nombre: 'Dr. Pablo Murillo', especialidad: 'Implantología y Cirugía' },
+      {
+        id: 'prof-pablo',
+        nombre: 'Dr. Pablo Murillo',
+        especialidad: 'Implantología y Cirugía',
+        color: '#0e848d',
+      },
     ],
     despachos: [
       { id: 'gab-crt-1', nombre: 'Gabinete 1', tipo: 'General' },
@@ -97,7 +113,12 @@ export const CLINICAS_INICIALES: ClinicaItem[] = [
     horaInicio: 9,
     horaFin: 20,
     profesionales: [
-      { id: 'prof-patricia', nombre: 'Dra. Patricia', especialidad: 'Odontología Conservadora y Estética' },
+      {
+        id: 'prof-patricia',
+        nombre: 'Dra. Patricia',
+        especialidad: 'Odontología Conservadora y Estética',
+        color: '#0d9488',
+      },
     ],
     despachos: [
       { id: 'gab-zgc-1', nombre: 'Gabinete 1', tipo: 'Estética' },
