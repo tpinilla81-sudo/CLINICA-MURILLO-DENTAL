@@ -73,7 +73,7 @@ function normalizarClinicas(rawList: unknown): ClinicaItem[] {
 }
 
 function normalizarCuentas(rawList: unknown): CuentaAcceso[] {
-  if (!Array.isArray(rawList) || rawList.length === 0) {
+  if (!Array.isArray(rawList)) {
     return CUENTAS_INICIALES;
   }
   return rawList as CuentaAcceso[];
@@ -222,12 +222,18 @@ export function PanelGestor({ vistaInicial = 'clinicas' }: PanelGestorProps) {
   }
 
   function guardarCuentas(next: CuentaAcceso[]) {
-    const listaSegura = next.length > 0 ? next : CUENTAS_INICIALES;
-    setCuentas(listaSegura);
+    setCuentas(next);
     try {
-      localStorage.setItem(STORAGE_CUENTAS_KEY, JSON.stringify(listaSegura));
+      localStorage.setItem(STORAGE_CUENTAS_KEY, JSON.stringify(next));
       window.dispatchEvent(new Event('murillo-sesion-changed'));
     } catch {}
+  }
+
+  function eliminarCuenta(idCuenta: string) {
+    if (editandoCuentaId === idCuenta) {
+      setEditandoCuentaId(null);
+    }
+    guardarCuentas(cuentas.filter((c) => c.id !== idCuenta));
   }
 
   function seleccionarClinicaActiva(id: string) {
@@ -417,6 +423,7 @@ export function PanelGestor({ vistaInicial = 'clinicas' }: PanelGestorProps) {
 
       {esClinicas ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          {/* ARRIBA: DAR DE ALTA CLINICA (MISMO ESQUEMA QUE PROFESIONALES) */}
           <form
             onSubmit={altaClinica}
             style={{
@@ -500,6 +507,7 @@ export function PanelGestor({ vistaInicial = 'clinicas' }: PanelGestorProps) {
             </button>
           </form>
 
+          {/* DEBAJO: CLINICAS CREADAS CON EDICION INTERNA (LAPIZ) */}
           <div
             style={{
               backgroundColor: BRAND.surface,
@@ -1072,6 +1080,29 @@ export function PanelGestor({ vistaInicial = 'clinicas' }: PanelGestorProps) {
                           }}
                         >
                           ✎
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => eliminarCuenta(c.id)}
+                          aria-label={`Eliminar ${c.nombre}`}
+                          title="Eliminar profesional"
+                          style={{
+                            height: '34px',
+                            width: '34px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            borderRadius: '6px',
+                            cursor: 'pointer',
+                            backgroundColor: '#fef2f2',
+                            color: '#b91c1c',
+                            border: '1px solid #fecaca',
+                          }}
+                        >
+                          ✕
                         </button>
                       </div>
                     </div>
