@@ -38,7 +38,7 @@ function ClinicasContenido() {
 
 export default function ClinicasPage() {
   return (
-    <AuthGuard rolRequerido="GESTOR" seccionRequerida="clinicas">
+    <AuthGuard>
       <ClinicasContenido />
     </AuthGuard>
   );

@@ -1,18 +1,80 @@
-import { NextRequest, NextResponse } from "next/server";
-import { AppointmentStatus } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
-import { actualizarEstadoCita } from "@/lib/citas-service";
+import { NextRequest, NextResponse } from 'next/server';
+import { EstadoCita } from '@prisma/client';
+import { prisma } from '@/lib/prisma';
+import { autorizarPeticionApi } from '@/lib/autorizacionApi';
+import { registrarEventoAuditoria } from '@/lib/auditoria';
 
-export async function PATCH(req: NextRequest, context: { params: Promise<{ id: string }> }) {
+/**
+ * Cambio de estado de una cita. La versión anterior NO verificaba quién
+ * llamaba: cualquiera podía marcar citas como completadas o canceladas.
+ */
+export async function PATCH(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
   try {
+    const auth = await autorizarPeticionApi(req, { seccionRequerida: 'agenda' });
+    if (!auth.ok) return auth.respuesta;
+
     const { id } = await context.params;
-    const body = await req.json();
-    const nuevoEstado = String(body?.estado ?? body?.status ?? "").toUpperCase() as AppointmentStatus;
-    if (!nuevoEstado || !Object.values(AppointmentStatus).includes(nuevoEstado)) return NextResponse.json({ ok: false, error: "Estado de cita no válido." }, { status: 400 });
-    const cita = await actualizarEstadoCita(prisma, id, nuevoEstado);
-    return NextResponse.json({ ok: true, cita });
+    const citaId = String(id || '').trim();
+    if (!citaId) {
+      return NextResponse.json(
+        { ok: false, error: 'Identificador de cita no válido.' },
+        { status: 400 }
+      );
+    }
+
+    const body = (await req.json()) as Record<string, unknown>;
+    const nuevoEstado = String(body?.estado || '').trim() as EstadoCita;
+    if (!Object.values(EstadoCita).includes(nuevoEstado)) {
+      return NextResponse.json(
+        { ok: false, error: `Estado de cita no válido: ${nuevoEstado}` },
+        { status: 400 }
+      );
+    }
+
+    const citaActual = await prisma.cita.findUnique({
+      where: { id: citaId },
+      select: { id: true, clinicaId: true, estado: true, pacienteId: true },
+    });
+    if (!citaActual) {
+      return NextResponse.json(
+        { ok: false, error: 'La cita indicada no existe.' },
+        { status: 404 }
+      );
+    }
+    if (
+      auth.sesion.rol !== 'GESTOR' &&
+      citaActual.clinicaId &&
+      !auth.sesion.clinicasPermitidas.includes(citaActual.clinicaId)
+    ) {
+      return NextResponse.json(
+        { ok: false, error: 'No tienes permisos sobre la clínica de esta cita.' },
+        { status: 403 }
+      );
+    }
+
+    const actualizada = await prisma.cita.update({
+      where: { id: citaId },
+      data: { estado: nuevoEstado },
+      select: { id: true, estado: true },
+    });
+
+    await registrarEventoAuditoria(prisma, {
+      usuarioId: auth.sesion.usuarioId,
+      accion: 'CITA_ESTADO',
+      entidad: 'Cita',
+      entidadId: citaId,
+      detalle: `Estado: ${citaActual.estado} → ${nuevoEstado}.`,
+    });
+
+    return NextResponse.json({ ok: true, cita: actualizada });
   } catch (error) {
-    console.error("PATCH /api/citas/[id]/estado error:", error);
-    return NextResponse.json({ ok: false, error: "Error al actualizar el estado de la cita." }, { status: 500 });
+    console.error('PATCH /api/citas/[id]/estado error:', error);
+    return NextResponse.json(
+      { ok: false, error: 'Error al actualizar el estado de la cita.' },
+      { status: 500 }
+    );
   }
 }

@@ -1,122 +1,44 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import {
-  CUENTAS_INICIALES,
-  CuentaAcceso,
-  STORAGE_CUENTAS_KEY,
-  STORAGE_SESION_ACTIVA_KEY,
-  STORAGE_CLINICA_ACTIVA_KEY,
-} from '@/lib/datosClinica';
+import React, { useState } from 'react';
 
 export default function HomePage() {
-  const [cuentas, setCuentas] = useState<CuentaAcceso[]>(CUENTAS_INICIALES);
-  const [cuentaId, setCuentaId] = useState<string>(CUENTAS_INICIALES[0].id);
+  const [usuario, setUsuario] = useState<string>('');
   const [password, setPassword] = useState<string>('');
   const [errorPass, setErrorPass] = useState<string | null>(null);
   const [entrando, setEntrando] = useState<boolean>(false);
 
-  const cargarCuentas = useCallback(() => {
-    try {
-      const rawCuentas = localStorage.getItem(STORAGE_CUENTAS_KEY);
-      let lista: CuentaAcceso[];
-
-      if (rawCuentas !== null) {
-        const parsed = JSON.parse(rawCuentas);
-        lista =
-          Array.isArray(parsed) && parsed.length > 0
-            ? parsed
-            : CUENTAS_INICIALES;
-      } else {
-        lista = CUENTAS_INICIALES;
-      }
-
-      setCuentas(lista);
-      try {
-        localStorage.setItem(STORAGE_CUENTAS_KEY, JSON.stringify(lista));
-      } catch {}
-
-      setCuentaId((prev) =>
-        lista.some((c) => c.id === prev) ? prev : lista[0]?.id || ''
-      );
-    } catch {
-      setCuentas(CUENTAS_INICIALES);
-    }
-  }, []);
-
-  useEffect(() => {
-    cargarCuentas();
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') cargarCuentas();
-    };
-    window.addEventListener('storage', cargarCuentas);
-    window.addEventListener('focus', cargarCuentas);
-    window.addEventListener('murillo-sesion-changed', cargarCuentas);
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      window.removeEventListener('storage', cargarCuentas);
-      window.removeEventListener('focus', cargarCuentas);
-      window.removeEventListener('murillo-sesion-changed', cargarCuentas);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [cargarCuentas]);
-
-  const cuenta =
-    cuentas.find((c) => c.id === cuentaId) || cuentas[0] || CUENTAS_INICIALES[0];
-
-  const passRequerida = (cuenta?.password || '').trim();
-  const destino = cuenta?.rol === 'GESTOR' ? '/gestor' : '/inicio-profesional';
-  const secciones = cuenta?.seccionesPermitidas || [];
-
-  function handleCuentaChange(nextId: string) {
-    setCuentaId(nextId);
-    setPassword('');
-    setErrorPass(null);
-  }
-
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setErrorPass(null);
-    if (!cuenta) return;
-
-    if (passRequerida) {
-      if (!password) {
-        setErrorPass('Introduce tu contraseña para acceder.');
-        return;
-      }
-      if (password !== passRequerida) {
-        setErrorPass('Contraseña incorrecta para la cuenta seleccionada.');
-        return;
-      }
-    }
-
     setEntrando(true);
 
     try {
-      const clinicaGuardada =
-        localStorage.getItem(STORAGE_CLINICA_ACTIVA_KEY) ||
-        localStorage.getItem('murillo_clinica_activa') ||
-        'clinica-1';
-
-      const payload = JSON.stringify({
-        cuentaId: cuenta.id,
-        usuarioId: cuenta.id,
-        nombre: cuenta.nombre,
-        rol: cuenta.rol,
-        clinicaId: clinicaGuardada,
-        secciones,
-        seccionesPermitidas: secciones,
-        clinicasPermitidas: cuenta.clinicasPermitidas || [],
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ usuario: usuario.trim(), password }),
       });
 
-      localStorage.setItem(STORAGE_SESION_ACTIVA_KEY, payload);
-      localStorage.setItem('murillo_sesion_activa', payload);
-      localStorage.setItem(STORAGE_CLINICA_ACTIVA_KEY, clinicaGuardada);
-      window.dispatchEvent(new Event('murillo-sesion-changed'));
-      window.dispatchEvent(new Event('murillo-clinica-changed'));
-    } catch {}
+      const data = (await res.json()) as {
+        ok: boolean;
+        error?: string;
+        usuario?: { rol: 'GESTOR' | 'PROFESIONAL' };
+      };
 
-    window.location.assign(destino);
+      if (!res.ok || !data.ok) {
+        setErrorPass(data.error || 'No se pudo iniciar sesión.');
+        setEntrando(false);
+        return;
+      }
+
+      window.location.assign(
+        data.usuario?.rol === 'GESTOR' ? '/gestor' : '/inicio-profesional'
+      );
+    } catch {
+      setErrorPass('No hay conexión con el servidor. Inténtalo de nuevo.');
+      setEntrando(false);
+    }
   }
 
   return (
@@ -222,15 +144,19 @@ export default function HomePage() {
           </div>
 
           <label
-            htmlFor="usuario-select"
+            htmlFor="usuario-input"
             style={{ fontSize: '13px', fontWeight: 700, color: '#1f2937' }}
           >
-            Usuario o profesional
-            <select
-              id="usuario-select"
+            Usuario o email
+            <input
+              id="usuario-input"
               name="usuario"
-              value={cuenta?.id || ''}
-              onChange={(e) => handleCuentaChange(e.target.value)}
+              type="text"
+              required
+              autoComplete="username"
+              value={usuario}
+              onChange={(e) => setUsuario(e.target.value)}
+              placeholder="Ej. Gestor General o gestor@clinica.local"
               style={{
                 width: '100%',
                 height: '42px',
@@ -242,13 +168,7 @@ export default function HomePage() {
                 border: '1px solid #9ca3af',
                 borderRadius: '8px',
               }}
-            >
-              {cuentas.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.nombre} ({c.rol === 'GESTOR' ? 'Gestor' : c.especialidadOrCargo})
-                </option>
-              ))}
-            </select>
+            />
           </label>
 
           <label
@@ -260,17 +180,14 @@ export default function HomePage() {
               id="password-input"
               name="password"
               type="password"
+              required
+              autoComplete="current-password"
               value={password}
               onChange={(e) => {
                 setPassword(e.target.value);
                 if (errorPass) setErrorPass(null);
               }}
-              placeholder={
-                passRequerida
-                  ? 'Introduce tu contraseña'
-                  : 'Introduce tu contraseña (opcional)'
-              }
-              autoComplete="current-password"
+              placeholder="Introduce tu contraseña"
               style={{
                 width: '100%',
                 height: '42px',
@@ -311,14 +228,13 @@ export default function HomePage() {
               color: '#5b6b73',
             }}
           >
-            {cuenta?.rol === 'GESTOR'
-              ? 'Acceso gestor: todas las clínicas y apartados habilitados.'
-              : `Acceso profesional (${cuenta?.especialidadOrCargo || ''}): apartados asignados habilitados.`}
+            El acceso y los permisos se verifican en el servidor. Si no recuerdas
+            tu contraseña, pide al gestor que la renueve desde Profesionales.
           </div>
 
           <button
             type="submit"
-            disabled={entrando || !cuenta}
+            disabled={entrando}
             style={{
               width: '100%',
               height: '44px',

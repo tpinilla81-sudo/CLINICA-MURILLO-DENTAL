@@ -1,12 +1,17 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import SeccionAgendaCalendario from '@/components/SeccionAgendaCalendario';
 import SeccionPacientesPilar2 from '@/components/SeccionPacientesPilar2';
-import { SeccionIndice, STORAGE_SESION_ACTIVA_KEY } from '@/lib/datosClinica';
+import { useSesion } from '@/hooks/useSesion';
 
-const SECCIONES_BASE: { id: SeccionIndice; titulo: string }[] = [
+/**
+ * Espacio del profesional. Mismas pestañas; los permisos ahora llegan de la
+ * sesión verificada en servidor en lugar del localStorage editable.
+ */
+
+const SECCIONES_BASE: { id: string; titulo: string }[] = [
   { id: 'agenda', titulo: 'Agenda' },
   { id: 'pacientes', titulo: 'Pacientes (Pilar 02)' },
   { id: 'presupuestos', titulo: 'Presupuestos' },
@@ -14,31 +19,19 @@ const SECCIONES_BASE: { id: SeccionIndice; titulo: string }[] = [
 ];
 
 export default function InicioProfesionalPage() {
-  const [nombreUsuario, setNombreUsuario] = useState<string>('Profesional');
-  const [permitidas, setPermitidas] = useState<SeccionIndice[]>(['agenda', 'pacientes']);
-  const [seccionActiva, setSeccionActiva] = useState<SeccionIndice>('agenda');
+  const { sesion } = useSesion();
+  const [seccionActiva, setSeccionActiva] = useState<string>('agenda');
+
+  const permitidas: string[] = useMemo(
+    () => sesion?.seccionesPermitidas || ['agenda', 'pacientes'],
+    [sesion?.seccionesPermitidas]
+  );
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    try {
-      const raw =
-        localStorage.getItem(STORAGE_SESION_ACTIVA_KEY) ||
-        localStorage.getItem('murillo_sesion_activa');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed?.nombre) setNombreUsuario(parsed.nombre);
-        const listaSec: SeccionIndice[] = Array.isArray(parsed?.seccionesPermitidas)
-          ? parsed.seccionesPermitidas
-          : Array.isArray(parsed?.secciones)
-          ? parsed.secciones
-          : ['agenda', 'pacientes'];
-        if (listaSec.length > 0) {
-          setPermitidas(listaSec);
-          setSeccionActiva(listaSec.includes('agenda') ? 'agenda' : listaSec[0]);
-        }
-      }
-    } catch {}
-  }, []);
+    if (permitidas.length > 0 && !permitidas.includes(seccionActiva)) {
+      setSeccionActiva(permitidas.includes('agenda') ? 'agenda' : permitidas[0]);
+    }
+  }, [permitidas, seccionActiva]);
 
   const seccionesVisibles = SECCIONES_BASE.filter((s) => permitidas.includes(s.id));
 
@@ -58,7 +51,7 @@ export default function InicioProfesionalPage() {
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
           <strong style={{ color: '#0b6d75', fontSize: '15px' }}>
-            Consulta · {nombreUsuario}
+            Consulta · {sesion?.nombre || 'Profesional'}
           </strong>
 
           <nav style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
@@ -87,17 +80,28 @@ export default function InicioProfesionalPage() {
           </nav>
         </div>
 
-        <Link
-          href="/"
+        <button
+          type="button"
+          onClick={async () => {
+            try {
+              await fetch('/api/auth/logout', { method: 'POST' });
+            } catch {
+              // el middleware redirigirá si la cookie caduca
+            }
+            window.location.assign('/');
+          }}
           style={{
             fontSize: '12px',
             fontWeight: 700,
             color: '#0e848d',
             textDecoration: 'none',
+            background: 'transparent',
+            border: 'none',
+            cursor: 'pointer',
           }}
         >
           Cambiar sesión
-        </Link>
+        </button>
       </header>
 
       <main>
@@ -115,7 +119,10 @@ export default function InicioProfesionalPage() {
                 color: '#334155',
               }}
             >
-              Sección <strong>{seccionActiva}</strong> habilitada para tu perfil.
+              Sección <strong>{seccionActiva}</strong> habilitada para tu perfil.{' '}
+              <Link href={`/${seccionActiva}`} style={{ color: '#0e848d', fontWeight: 700 }}>
+                Abrir sección completa →
+              </Link>
             </div>
           </div>
         )}

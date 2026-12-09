@@ -1,86 +1,77 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
-import {
-  CLINICAS_INICIALES,
-  ClinicaItem,
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import OdontogramaFDI, {
+  CaraDental,
   EstadoPiezaDental,
-  NotaClinica,
-  Paciente,
-  SeguimientoTetoque,
-  STORAGE_CLINICA_ACTIVA_KEY,
-  STORAGE_CLINICAS_KEY,
-  guardarNotasClinicas,
-  guardarOdontogramaPorPaciente,
-  guardarPacientes,
-  guardarSeguimientosTetoque,
-  leerNotasClinicas,
-  leerOdontogramaPorPaciente,
-  leerPacientes,
-  leerSeguimientosTetoque,
-} from '@/lib/datosClinica';
-import OdontogramaFDI, { CaraDental, RegistroPiezaGrafico } from '@/components/OdontogramaFDI';
+  RegistroPiezaGrafico,
+} from '@/components/OdontogramaFDI';
+import { useClinicaActiva } from '@/hooks/useClinicaActiva';
+import { useSesion } from '@/hooks/useSesion';
 
-const STORAGE_ODONTOGRAMA_GRAFICO_KEY = 'murillo_odontograma_grafico_v1';
+/**
+ * Pacientes (Pilar 02). Interfaz idéntica; los datos ya no viven en
+ * localStorage sino en PostgreSQL (/api/pacientes y la ficha clínica
+ * /api/pacientes/[id]/clinica con odontograma, notas y Tetoque reales).
+ */
 
-const CLINICAS_FALLBACK: ClinicaItem[] =
-  Array.isArray(CLINICAS_INICIALES) && CLINICAS_INICIALES.length > 0
-    ? CLINICAS_INICIALES
-    : [
-        {
-          id: 'clinica-zaragoza-madrid',
-          codigo: 'ZGM',
-          nombre: 'Clínica Zaragoza - Madrid',
-          ciudad: 'Zaragoza',
-          direccion: 'Pº Independencia / Zona Centro',
-          telefono: '976 000 101',
-          activa: true,
-          horaInicio: 9,
-          horaFin: 20,
-          profesionales: [{ id: 'prof-pablo', nombre: 'Dr. Pablo Murillo' }],
-          despachos: [{ id: 'gab-1', nombre: 'Gabinete 1' }],
-        },
-      ];
-
-function obtenerClinicas(): ClinicaItem[] {
-  if (typeof window === 'undefined') return CLINICAS_FALLBACK;
-  try {
-    const raw = localStorage.getItem(STORAGE_CLINICAS_KEY);
-    const parsed = raw ? JSON.parse(raw) : null;
-    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-  } catch {}
-  return CLINICAS_FALLBACK;
+interface PacienteUI {
+  id: string;
+  nombre: string;
+  apellidos: string;
+  telefono: string;
+  dni?: string;
+  clinicaId?: string;
+  alergias?: string;
+  medicacion?: string;
+  consentimientoFirmado: boolean;
+  fechaAlta: string;
+  numHistoria?: string;
+  aceptaWhatsapp: boolean;
 }
 
-function obtenerClinicaActivaId(lista: ClinicaItem[]): string {
-  if (typeof window === 'undefined') return lista[0].id;
-  try {
-    const saved = localStorage.getItem(STORAGE_CLINICA_ACTIVA_KEY);
-    const found = lista.find((c) => c.id === saved);
-    if (found) return found.id;
-  } catch {}
-  return lista[0].id;
+interface NotaClinicaUI {
+  id: string;
+  fecha: string;
+  profesional: string;
+  motivo: string;
+  evolucion: string;
 }
 
-function leerOdontogramaGrafico(): Record<string, Record<string, RegistroPiezaGrafico>> {
-  if (typeof window === 'undefined') return {};
-  try {
-    const raw = localStorage.getItem(STORAGE_ODONTOGRAMA_GRAFICO_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
+interface SeguimientoTetoqueUI {
+  id: string;
+  fechaRegistro: string;
+  piezaRef?: string;
+  tratamientoRef: string;
+  oclusionSensibilidad: string;
+  observaciones: string;
+  revisionProgramadaFecha?: string;
+  recordatorioWhatsappProgramado: boolean;
+  resuelto: boolean;
 }
 
-function guardarOdontogramaGrafico(
-  data: Record<string, Record<string, RegistroPiezaGrafico>>
-) {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem(STORAGE_ODONTOGRAMA_GRAFICO_KEY, JSON.stringify(data));
-    window.dispatchEvent(new Event('murillo-clinica-changed'));
-  } catch {}
+interface FichaClinica {
+  odontograma: {
+    piezas: Record<string, EstadoPiezaDental>;
+    graficos: Record<string, RegistroPiezaGrafico>;
+  };
+  notasClinicas: NotaClinicaUI[];
+  revisionesTetoque: SeguimientoTetoqueUI[];
+}
+
+const inputStyle: React.CSSProperties = {
+  padding: '8px',
+  borderRadius: '8px',
+  border: '1px solid #cbd5e1',
+};
+
+async function api<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: init?.body ? { 'Content-Type': 'application/json' } : undefined,
+    cache: 'no-store',
+  });
+  return (await res.json()) as T;
 }
 
 export function SeccionPacientesPilar2({
@@ -88,22 +79,17 @@ export function SeccionPacientesPilar2({
 }: {
   pacienteInicialId?: string;
 }) {
-  const [clinicas, setClinicas] = useState<ClinicaItem[]>(() => obtenerClinicas());
-  const [clinicaId, setClinicaId] = useState<string>(() =>
-    obtenerClinicaActivaId(obtenerClinicas())
-  );
-  const [soloClinicaActiva, setSoloClinicaActiva] = useState<boolean>(false);
+  const { clinicas, clinicaActiva, clinicaActivaId, seleccionarClinica } =
+    useClinicaActiva();
+  const { sesion } = useSesion();
 
-  const [pacientes, setPacientes] = useState<Paciente[]>(() => leerPacientes());
+  const [pacientes, setPacientes] = useState<PacienteUI[]>([]);
   const [busqueda, setBusqueda] = useState('');
-  const [pacienteSelId, setPacienteSelId] = useState<string>(() => {
-    const lista = leerPacientes();
-    if (pacienteInicialId && lista.some((p) => p.id === pacienteInicialId)) {
-      return pacienteInicialId;
-    }
-    return lista[0]?.id || '';
-  });
+  const [pacienteSelId, setPacienteSelId] = useState<string>(pacienteInicialId || '');
+  const [soloClinicaActiva, setSoloClinicaActiva] = useState<boolean>(false);
+  const [ficha, setFicha] = useState<FichaClinica | null>(null);
 
+  // Alta en padrón
   const [nombre, setNombre] = useState('');
   const [apellidos, setApellidos] = useState('');
   const [telefono, setTelefono] = useState('');
@@ -113,67 +99,84 @@ export function SeccionPacientesPilar2({
   const [consentimientoFirmado, setConsentimientoFirmado] = useState(true);
   const [aviso, setAviso] = useState<string | null>(null);
 
-  const [odontogramas, setOdontogramas] = useState<
-    Record<string, Record<string, EstadoPiezaDental>>
-  >(() => leerOdontogramaPorPaciente());
-  const [odontogramasGraficos, setOdontogramasGraficos] = useState<
-    Record<string, Record<string, RegistroPiezaGrafico>>
-  >(() => leerOdontogramaGrafico());
   const [estadoPiezaActiva, setEstadoPiezaActiva] = useState<EstadoPiezaDental>('caries');
-
-  const [tetoques, setTetoques] = useState<SeguimientoTetoque[]>(() =>
-    leerSeguimientosTetoque()
-  );
   const [piezaTetoque, setPiezaTetoque] = useState('16');
+  const [guardandoOdonto, setGuardandoOdonto] = useState(false);
+
+  // Tetoque
   const [tratamientoTetoque, setTratamientoTetoque] = useState('Corona / Prótesis');
   const [tipoTetoque, setTipoTetoque] =
-    useState<SeguimientoTetoque['oclusionSensibilidad']>('toque_oclusal');
+    useState<'toque_oclusal' | 'sensibilidad' | 'molestia_revision' | 'sin_molestias'>('toque_oclusal');
   const [obsTetoque, setObsTetoque] = useState('');
   const [fechaRevTetoque, setFechaRevTetoque] = useState('');
   const [waTetoque, setWaTetoque] = useState(true);
 
-  const [notas, setNotas] = useState<NotaClinica[]>(() => leerNotasClinicas());
-  const [profesionalNota, setProfesionalNota] = useState('Dr. Pablo Murillo');
+  // Notas
   const [motivoNota, setMotivoNota] = useState('Consulta clínica');
   const [textoNota, setTextoNota] = useState('');
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const onSync = () => {
-      const listaCli = obtenerClinicas();
-      setClinicas(listaCli);
-      setClinicaId(obtenerClinicaActivaId(listaCli));
-      setPacientes(leerPacientes());
-      setOdontogramas(leerOdontogramaPorPaciente());
-      setOdontogramasGraficos(leerOdontogramaGrafico());
-      setTetoques(leerSeguimientosTetoque());
-      setNotas(leerNotasClinicas());
-    };
-    window.addEventListener('storage', onSync);
-    window.addEventListener('murillo-clinica-changed', onSync);
-    return () => {
-      window.removeEventListener('storage', onSync);
-      window.removeEventListener('murillo-clinica-changed', onSync);
-    };
+  const cargarPacientes = useCallback(async () => {
+    try {
+      const data = await api<{ ok: boolean; pacientes?: PacienteUI[] }>(
+        `/api/pacientes?q=${encodeURIComponent(busqueda.trim())}`
+      );
+      if (data.ok && data.pacientes) {
+        setPacientes(data.pacientes);
+        setPacienteSelId((prev) => {
+          if (prev && data.pacientes?.some((p) => p.id === prev)) return prev;
+          return data.pacientes?.[0]?.id || '';
+        });
+      }
+    } catch {
+      // mantener listado actual
+    }
+  }, [busqueda]);
+
+  const cargarFicha = useCallback(async (pacienteId: string) => {
+    if (!pacienteId) {
+      setFicha(null);
+      return;
+    }
+    try {
+      const data = await api<{
+        ok: boolean;
+        ficha?: FichaClinica & {
+          alergias?: string | null;
+          medicacion?: string | null;
+        };
+        error?: string;
+      }>(`/api/pacientes/${pacienteId}/clinica`);
+      if (data.ok && data.ficha) {
+        setFicha({
+          odontograma: data.ficha.odontograma,
+          notasClinicas: data.ficha.notasClinicas,
+          revisionesTetoque: data.ficha.revisionesTetoque,
+        });
+      } else {
+        setFicha(null);
+      }
+    } catch {
+      setFicha(null);
+    }
   }, []);
 
-  const clinicaActual = useMemo(
-    () => clinicas.find((c) => c.id === clinicaId) || clinicas[0],
-    [clinicas, clinicaId]
-  );
+  useEffect(() => {
+    const t = setTimeout(() => void cargarPacientes(), 250);
+    return () => clearTimeout(t);
+  }, [cargarPacientes]);
+
+  useEffect(() => {
+    void cargarFicha(pacienteSelId);
+  }, [pacienteSelId, cargarFicha]);
 
   const pacientesFiltrados = useMemo(() => {
-    const q = busqueda.trim().toLowerCase();
     return pacientes.filter((p) => {
-      if (soloClinicaActiva && p.clinicaId && p.clinicaId !== clinicaId) {
+      if (soloClinicaActiva && p.clinicaId && p.clinicaId !== clinicaActivaId) {
         return false;
       }
-      if (!q) return true;
-      return `${p.nombre} ${p.apellidos} ${p.telefono} ${p.dni || ''}`
-        .toLowerCase()
-        .includes(q);
+      return true;
     });
-  }, [pacientes, busqueda, soloClinicaActiva, clinicaId]);
+  }, [pacientes, soloClinicaActiva, clinicaActivaId]);
 
   const pacienteActual = useMemo(
     () => pacientes.find((p) => p.id === pacienteSelId) || null,
@@ -181,16 +184,10 @@ export function SeccionPacientesPilar2({
   );
 
   function cambiarClinica(nextId: string) {
-    setClinicaId(nextId);
-    try {
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(STORAGE_CLINICA_ACTIVA_KEY, nextId);
-        window.dispatchEvent(new Event('murillo-clinica-changed'));
-      }
-    } catch {}
+    seleccionarClinica(nextId);
   }
 
-  function handleAltaPaciente(e: React.FormEvent) {
+  async function handleAltaPaciente(e: React.FormEvent) {
     e.preventDefault();
     setAviso(null);
     if (!nombre.trim() || !apellidos.trim() || !telefono.trim()) {
@@ -198,23 +195,28 @@ export function SeccionPacientesPilar2({
       return;
     }
 
-    const nuevo: Paciente = {
-      id: `pac-${Date.now()}`,
-      nombre: nombre.trim(),
-      apellidos: apellidos.trim(),
-      telefono: telefono.trim(),
-      dni: dni.trim() || undefined,
-      clinicaId,
-      alergias: alergias.trim() || 'Ninguna conocida',
-      medicacion: medicacion.trim() || 'Ninguna',
-      consentimientoFirmado,
-      fechaAlta: new Date().toISOString().slice(0, 10),
-    };
+    const data = await api<{ ok: boolean; error?: string; paciente?: PacienteUI }>(
+      '/api/pacientes',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          nombre: nombre.trim(),
+          apellidos: apellidos.trim(),
+          telefono: telefono.trim(),
+          dni: dni.trim(),
+          clinicaId: clinicaActivaId,
+          alergias: alergias.trim(),
+          medicacion: medicacion.trim(),
+          consentimientoFirmado,
+        }),
+      }
+    );
 
-    const nextPacientes = [nuevo, ...pacientes];
-    guardarPacientes(nextPacientes);
-    setPacientes(nextPacientes);
-    setPacienteSelId(nuevo.id);
+    if (!data.ok) {
+      setAviso(data.error || 'No se pudo registrar al paciente.');
+      return;
+    }
+
     setNombre('');
     setApellidos('');
     setTelefono('');
@@ -222,172 +224,151 @@ export function SeccionPacientesPilar2({
     setAlergias('');
     setMedicacion('');
     setConsentimientoFirmado(true);
-    setAviso(
-      `Paciente ${nuevo.nombre} ${nuevo.apellidos} registrado en padrón. Ya puede seleccionarse en Agenda.`
-    );
+    setAviso(`Paciente registrado en padrón con nº de historia ${data.paciente?.numHistoria || '—'}.`);
+    await cargarPacientes();
+    if (data.paciente?.id) setPacienteSelId(data.paciente.id);
   }
 
-  function sincronizarEstadoGeneralPieza(
-    pacId: string,
+  async function registrarOdontograma(
     pieza: string,
-    nuevoEstado: EstadoPiezaDental
+    caraDental: 'PIEZA_COMPLETA' | CaraDental,
+    estadoHallazgo: EstadoPiezaDental
   ) {
-    const prevPiezas = odontogramas[pacId] || {};
-    const nextOdo = {
-      ...odontogramas,
-      [pacId]: {
-        ...prevPiezas,
-        [pieza]: nuevoEstado,
-      },
-    };
-    setOdontogramas(nextOdo);
-    guardarOdontogramaPorPaciente(nextOdo);
+    if (!pacienteActual || guardandoOdonto) return;
+    setGuardandoOdonto(true);
+    try {
+      await api(`/api/pacientes/${pacienteActual.id}/clinica`, {
+        method: 'POST',
+        body: JSON.stringify({
+          tipoAccion: 'ODONTOGRAMA',
+          piezaDental: Number(pieza),
+          caraDental,
+          estadoHallazgo,
+        }),
+      });
+      await cargarFicha(pacienteActual.id);
+    } catch {
+      // sin conexión: el estado actual sigue visible
+    } finally {
+      setGuardandoOdonto(false);
+    }
   }
 
   function handleClickPiezaGrafica(pieza: string) {
-    if (!pacienteActual) return;
     setPiezaTetoque(pieza);
+    if (!pacienteActual) return;
 
-    const pacId = pacienteActual.id;
-    const prevGrafPac = odontogramasGraficos[pacId] || {};
-    const prevReg: RegistroPiezaGrafico = prevGrafPac[pieza] || {
-      estadoGeneral: odontogramas[pacId]?.[pieza] || 'sano',
-      caras: {},
-    };
+    const estadoGeneral = ficha?.odontograma.piezas[pieza] || 'sano';
 
     if (estadoPiezaActiva === 'sano') {
-      const nextReg: RegistroPiezaGrafico = { estadoGeneral: 'sano', caras: {} };
-      const nextGraf = { ...odontogramasGraficos, [pacId]: { ...prevGrafPac, [pieza]: nextReg } };
-      setOdontogramasGraficos(nextGraf);
-      guardarOdontogramaGrafico(nextGraf);
-      sincronizarEstadoGeneralPieza(pacId, pieza, 'sano');
+      void registrarOdontograma(pieza, 'PIEZA_COMPLETA', 'sano');
       return;
     }
-
-    if (estadoPiezaActiva === 'corona' || estadoPiezaActiva === 'implante' || estadoPiezaActiva === 'endodoncia' || estadoPiezaActiva === 'ausente') {
-      const siguienteEstado: EstadoPiezaDental =
-        prevReg.estadoGeneral === estadoPiezaActiva ? 'sano' : estadoPiezaActiva;
-      const nextReg: RegistroPiezaGrafico = {
-        ...prevReg,
-        estadoGeneral: siguienteEstado,
-      };
-      const nextGraf = { ...odontogramasGraficos, [pacId]: { ...prevGrafPac, [pieza]: nextReg } };
-      setOdontogramasGraficos(nextGraf);
-      guardarOdontogramaGrafico(nextGraf);
-      sincronizarEstadoGeneralPieza(pacId, pieza, siguienteEstado);
+    if (
+      estadoPiezaActiva === 'corona' ||
+      estadoPiezaActiva === 'implante' ||
+      estadoPiezaActiva === 'endodoncia' ||
+      estadoPiezaActiva === 'ausente'
+    ) {
+      const siguiente: EstadoPiezaDental =
+        estadoGeneral === estadoPiezaActiva ? 'sano' : estadoPiezaActiva;
+      void registrarOdontograma(pieza, 'PIEZA_COMPLETA', siguiente);
     }
   }
 
   function handleClickCaraGrafica(pieza: string, cara: CaraDental) {
-    if (!pacienteActual) return;
     setPiezaTetoque(pieza);
+    if (!pacienteActual) return;
 
-    const pacId = pacienteActual.id;
-    const prevGrafPac = odontogramasGraficos[pacId] || {};
-    const prevReg: RegistroPiezaGrafico = prevGrafPac[pieza] || {
-      estadoGeneral: odontogramas[pacId]?.[pieza] || 'sano',
-      caras: {},
-    };
-    const prevCaras = { ...(prevReg.caras || {}) };
+    const prevReg = ficha?.odontograma.graficos[pieza] || { estadoGeneral: 'sano', caras: {} };
+    const prevCaras = prevReg.caras || {};
 
     if (estadoPiezaActiva === 'sano') {
-      delete prevCaras[cara];
-    } else if (estadoPiezaActiva === 'caries' || estadoPiezaActiva === 'obturacion') {
-      if (prevCaras[cara] === estadoPiezaActiva) {
-        delete prevCaras[cara];
-      } else {
-        prevCaras[cara] = estadoPiezaActiva;
+      if (prevCaras[cara]) {
+        void registrarOdontograma(pieza, cara, 'sano');
       }
+      return;
     }
-
-    const tieneCarasMarcadas = Object.keys(prevCaras).length > 0;
-    const nuevoEstadoGeneral: EstadoPiezaDental = tieneCarasMarcadas
-      ? prevCaras.O === 'caries' || Object.values(prevCaras).includes('caries')
-        ? 'caries'
-        : 'obturacion'
-      : prevReg.estadoGeneral === 'caries' || prevReg.estadoGeneral === 'obturacion'
-      ? 'sano'
-      : prevReg.estadoGeneral;
-
-    const nextReg: RegistroPiezaGrafico = {
-      estadoGeneral: nuevoEstadoGeneral,
-      caras: prevCaras,
-    };
-
-    const nextGraf = {
-      ...odontogramasGraficos,
-      [pacId]: {
-        ...prevGrafPac,
-        [pieza]: nextReg,
-      },
-    };
-    setOdontogramasGraficos(nextGraf);
-    guardarOdontogramaGrafico(nextGraf);
-    sincronizarEstadoGeneralPieza(pacId, pieza, nuevoEstadoGeneral);
+    if (estadoPiezaActiva === 'caries' || estadoPiezaActiva === 'obturacion') {
+      const nuevoEstado: EstadoPiezaDental =
+        prevCaras[cara] === estadoPiezaActiva ? 'sano' : estadoPiezaActiva;
+      void registrarOdontograma(pieza, cara, nuevoEstado);
+    }
   }
 
-  function handleGuardarTetoque(e: React.FormEvent) {
+  async function handleGuardarTetoque(e: React.FormEvent) {
     e.preventDefault();
     if (!pacienteActual) return;
 
-    const item: SeguimientoTetoque = {
-      id: `tet-${Date.now()}`,
-      pacienteId: pacienteActual.id,
-      fechaRegistro: new Date().toISOString().slice(0, 10),
-      piezaRef: piezaTetoque.trim() || undefined,
-      tratamientoRef: tratamientoTetoque.trim() || 'Revisión',
-      oclusionSensibilidad: tipoTetoque,
-      observaciones:
-        obsTetoque.trim() || 'Control de toque/oclusión, sensibilidad y revisión.',
-      revisionProgramadaFecha: fechaRevTetoque || undefined,
-      recordatorioWhatsappProgramado: waTetoque,
-      resuelto: false,
-    };
+    const piezaNum = Number(piezaTetoque.replace(/[^0-9]/g, ''));
+    const data = await api<{ ok: boolean; error?: string }>(
+      `/api/pacientes/${pacienteActual.id}/clinica`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          tipoAccion: 'TETOQUE',
+          tipo: tipoTetoque,
+          piezaDental: Number.isInteger(piezaNum) && piezaNum > 0 ? piezaNum : null,
+          descripcionSintoma:
+            obsTetoque.trim() || 'Control de toque/oclusión, sensibilidad y revisión.',
+          ajusteRealizado: tratamientoTetoque.trim() || 'Revisión',
+          fechaCitaControl: fechaRevTetoque || null,
+          requiereSeguimientoWa: waTetoque,
+        }),
+      }
+    );
 
-    const nextTet = [item, ...tetoques];
-    setTetoques(nextTet);
-    guardarSeguimientosTetoque(nextTet);
+    if (!data.ok) {
+      setAviso(data.error || 'No se pudo guardar el control Tetoque.');
+      return;
+    }
     setObsTetoque('');
     setFechaRevTetoque('');
-  }
-
-  function handleToggleResueltoTetoque(id: string) {
-    const nextTet = tetoques.map((t) =>
-      t.id === id ? { ...t, resuelto: !t.resuelto } : t
+    setAviso(
+      fechaRevTetoque
+        ? 'Control Tetoque guardado con cita de revisión creada en agenda.'
+        : 'Control Tetoque guardado.'
     );
-    setTetoques(nextTet);
-    guardarSeguimientosTetoque(nextTet);
+    await cargarFicha(pacienteActual.id);
   }
 
-  function handleGuardarNota(e: React.FormEvent) {
+  async function handleToggleResueltoTetoque(id: string) {
+    if (!pacienteActual) return;
+    await api(`/api/pacientes/${pacienteActual.id}/clinica`, {
+      method: 'PATCH',
+      body: JSON.stringify({ tetoqueId: id }),
+    });
+    await cargarFicha(pacienteActual.id);
+  }
+
+  async function handleGuardarNota(e: React.FormEvent) {
     e.preventDefault();
     if (!pacienteActual || !textoNota.trim()) return;
 
-    const nota: NotaClinica = {
-      id: `nota-${Date.now()}`,
-      pacienteId: pacienteActual.id,
-      fecha: new Date().toISOString().slice(0, 10),
-      profesional: profesionalNota.trim() || 'Profesional',
-      motivo: motivoNota.trim() || 'Evolución clínica',
-      evolucion: textoNota.trim(),
-    };
+    const data = await api<{ ok: boolean; error?: string }>(
+      `/api/pacientes/${pacienteActual.id}/clinica`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          tipoAccion: 'NOTA_CLINICA',
+          titulo: motivoNota.trim() || 'Evolución clínica',
+          evolucion: textoNota.trim(),
+        }),
+      }
+    );
 
-    const nextNotas = [nota, ...notas];
-    setNotas(nextNotas);
-    guardarNotasClinicas(nextNotas);
+    if (!data.ok) {
+      setAviso(data.error || 'No se pudo guardar la nota clínica.');
+      return;
+    }
     setTextoNota('');
+    await cargarFicha(pacienteActual.id);
   }
 
-  const piezasActuales = pacienteActual ? odontogramas[pacienteActual.id] || {} : {};
-  const registrosGraficosActuales = pacienteActual
-    ? odontogramasGraficos[pacienteActual.id] || {}
-    : {};
-  const tetoquesPaciente = pacienteActual
-    ? tetoques.filter((t) => t.pacienteId === pacienteActual.id)
-    : [];
-  const notasPaciente = pacienteActual
-    ? notas.filter((n) => n.pacienteId === pacienteActual.id)
-    : [];
+  const piezasActuales = ficha?.odontograma.piezas || {};
+  const registrosGraficosActuales = ficha?.odontograma.graficos || {};
+  const tetoquesPaciente = ficha?.revisionesTetoque || [];
+  const notasPaciente = ficha?.notasClinicas || [];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '16px' }}>
@@ -416,14 +397,14 @@ export function SeccionPacientesPilar2({
             SECCIÓN PACIENTES · PILAR 02 (HISTORIA CLÍNICA, ODONTOGRAMA GRÁFICO &amp; TETOQUE)
           </div>
           <div style={{ fontSize: '13px', color: '#475569' }}>
-            Padrón de pacientes y expediente clínico del Pilar 02 ({clinicaActual?.nombre || ''}).
+            Padrón de pacientes y expediente clínico del Pilar 02 ({clinicaActiva?.nombre || ''}).
           </div>
         </div>
 
         <label style={{ fontSize: '12px', fontWeight: 700 }}>
           Clínica:{' '}
           <select
-            value={clinicaId}
+            value={clinicaActivaId}
             onChange={(e) => cambiarClinica(e.target.value)}
             style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
           >
@@ -473,37 +454,37 @@ export function SeccionPacientesPilar2({
             placeholder="Nombre *"
             value={nombre}
             onChange={(e) => setNombre(e.target.value)}
-            style={{ padding: '8px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+            style={inputStyle}
           />
           <input
             placeholder="Apellidos *"
             value={apellidos}
             onChange={(e) => setApellidos(e.target.value)}
-            style={{ padding: '8px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+            style={inputStyle}
           />
           <input
             placeholder="Teléfono *"
             value={telefono}
             onChange={(e) => setTelefono(e.target.value)}
-            style={{ padding: '8px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+            style={inputStyle}
           />
           <input
             placeholder="DNI / NIE"
             value={dni}
             onChange={(e) => setDni(e.target.value)}
-            style={{ padding: '8px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+            style={inputStyle}
           />
           <input
             placeholder="Alergias"
             value={alergias}
             onChange={(e) => setAlergias(e.target.value)}
-            style={{ padding: '8px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+            style={inputStyle}
           />
           <input
             placeholder="Medicación"
             value={medicacion}
             onChange={(e) => setMedicacion(e.target.value)}
-            style={{ padding: '8px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+            style={inputStyle}
           />
           <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
             <input
@@ -546,7 +527,7 @@ export function SeccionPacientesPilar2({
             placeholder="Buscar paciente..."
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
-            style={{ padding: '8px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+            style={inputStyle}
           />
           <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#475569' }}>
             <input
@@ -578,7 +559,9 @@ export function SeccionPacientesPilar2({
                   <strong>
                     {p.nombre} {p.apellidos}
                   </strong>
-                  <div style={{ fontSize: '12px', color: '#475569' }}>Tel: {p.telefono}</div>
+                  <div style={{ fontSize: '12px', color: '#475569' }}>
+                    Tel: {p.telefono}{p.numHistoria ? ` · ${p.numHistoria}` : ''}
+                  </div>
                 </button>
               );
             })}
@@ -650,37 +633,22 @@ export function SeccionPacientesPilar2({
                       placeholder="Pieza (ej. 16)"
                       value={piezaTetoque}
                       onChange={(e) => setPiezaTetoque(e.target.value)}
-                      style={{
-                        padding: '7px',
-                        borderRadius: '6px',
-                        border: '1px solid #cbd5e1',
-                        backgroundColor: '#fff',
-                      }}
+                      style={{ padding: '7px', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#fff' }}
                     />
                     <input
                       placeholder="Tratamiento"
                       value={tratamientoTetoque}
                       onChange={(e) => setTratamientoTetoque(e.target.value)}
-                      style={{
-                        padding: '7px',
-                        borderRadius: '6px',
-                        border: '1px solid #cbd5e1',
-                        backgroundColor: '#fff',
-                      }}
+                      style={{ padding: '7px', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#fff' }}
                     />
                     <select
                       value={tipoTetoque}
                       onChange={(e) =>
                         setTipoTetoque(
-                          e.target.value as SeguimientoTetoque['oclusionSensibilidad']
+                          e.target.value as 'toque_oclusal' | 'sensibilidad' | 'molestia_revision' | 'sin_molestias'
                         )
                       }
-                      style={{
-                        padding: '7px',
-                        borderRadius: '6px',
-                        border: '1px solid #cbd5e1',
-                        backgroundColor: '#fff',
-                      }}
+                      style={{ padding: '7px', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#fff' }}
                     >
                       <option value="toque_oclusal">Toque / oclusión</option>
                       <option value="sensibilidad">Sensibilidad</option>
@@ -691,24 +659,14 @@ export function SeccionPacientesPilar2({
                       type="date"
                       value={fechaRevTetoque}
                       onChange={(e) => setFechaRevTetoque(e.target.value)}
-                      style={{
-                        padding: '7px',
-                        borderRadius: '6px',
-                        border: '1px solid #cbd5e1',
-                        backgroundColor: '#fff',
-                      }}
+                      style={{ padding: '7px', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#fff' }}
                     />
                   </div>
                   <input
                     placeholder="Observaciones de ajuste o revisión"
                     value={obsTetoque}
                     onChange={(e) => setObsTetoque(e.target.value)}
-                    style={{
-                      padding: '7px',
-                      borderRadius: '6px',
-                      border: '1px solid #cbd5e1',
-                      backgroundColor: '#fff',
-                    }}
+                    style={{ padding: '7px', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#fff' }}
                   />
                   <label style={{ fontSize: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <input
@@ -750,10 +708,15 @@ export function SeccionPacientesPilar2({
                       <div>
                         <strong>{t.tratamientoRef}</strong> {t.piezaRef ? `(P.${t.piezaRef})` : ''} ·{' '}
                         {t.oclusionSensibilidad} · {t.observaciones}
+                        {t.revisionProgramadaFecha ? (
+                          <span style={{ color: '#0d9488', fontWeight: 700 }}>
+                            {' '}· Revisión: {t.revisionProgramadaFecha}
+                          </span>
+                        ) : null}
                       </div>
                       <button
                         type="button"
-                        onClick={() => handleToggleResueltoTetoque(t.id)}
+                        onClick={() => void handleToggleResueltoTetoque(t.id)}
                         style={{
                           padding: '3px 7px',
                           borderRadius: '6px',
@@ -762,6 +725,7 @@ export function SeccionPacientesPilar2({
                           fontSize: '11px',
                           fontWeight: 700,
                           cursor: 'pointer',
+                          flexShrink: 0,
                         }}
                       >
                         {t.resuelto ? 'Resuelto' : 'Pendiente'}
@@ -785,28 +749,18 @@ export function SeccionPacientesPilar2({
                   <div style={{ fontSize: '12px', fontWeight: 800, color: '#334155' }}>
                     NOTAS CLÍNICAS Y EVOLUCIÓN
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '6px' }}>
                     <input
-                      placeholder="Profesional"
-                      value={profesionalNota}
-                      onChange={(e) => setProfesionalNota(e.target.value)}
-                      style={{
-                        padding: '7px',
-                        borderRadius: '6px',
-                        border: '1px solid #cbd5e1',
-                        backgroundColor: '#fff',
-                      }}
+                      value={sesion?.nombre || 'Profesional'}
+                      readOnly
+                      title="La nota queda firmada por tu cuenta de acceso"
+                      style={{ padding: '7px', borderRadius: '6px', border: '1px solid #e2e8f0', backgroundColor: '#f1f5f9', color: '#64748b' }}
                     />
                     <input
                       placeholder="Motivo"
                       value={motivoNota}
                       onChange={(e) => setMotivoNota(e.target.value)}
-                      style={{
-                        padding: '7px',
-                        borderRadius: '6px',
-                        border: '1px solid #cbd5e1',
-                        backgroundColor: '#fff',
-                      }}
+                      style={{ padding: '7px', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#fff' }}
                     />
                   </div>
                   <textarea
@@ -814,12 +768,7 @@ export function SeccionPacientesPilar2({
                     placeholder="Evolución, diagnóstico o procedimiento realizado..."
                     value={textoNota}
                     onChange={(e) => setTextoNota(e.target.value)}
-                    style={{
-                      padding: '8px',
-                      borderRadius: '6px',
-                      border: '1px solid #cbd5e1',
-                      backgroundColor: '#fff',
-                    }}
+                    style={{ padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#fff' }}
                   />
                   <button
                     type="submit"

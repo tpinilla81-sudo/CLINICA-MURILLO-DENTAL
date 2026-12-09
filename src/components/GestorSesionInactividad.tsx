@@ -2,9 +2,6 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { STORAGE_SESION_ACTIVA_KEY } from '@/components/LoginPortal';
-import { registrarEventoAuditoria } from '@/lib/auditoriaSeguridad';
-import { limpiarDatosSensiblesSesionLocal } from '@/lib/seguridadAlmacenamiento';
 
 interface GestorSesionInactividadProps {
   minutosInactividad?: number;
@@ -47,30 +44,25 @@ export function GestorSesionInactividad({
       }
 
       try {
-        registrarEventoAuditoria({
-          tipo: motivo === 'inactividad' ? 'BLOQUEO_INACTIVIDAD' : 'LOGOUT_MANUAL',
-          detalle:
-            motivo === 'inactividad'
-              ? `Sesión cerrada automáticamente tras ${minutosInactividad} min de inactividad.`
-              : 'Cierre de sesión manual solicitado por el usuario.',
-        });
-
-        limpiarDatosSensiblesSesionLocal();
-
-        if (motivo === 'inactividad') {
-          sessionStorage.setItem(
-            'murillo_motivo_salida',
-            `Sesión cerrada automáticamente tras ${minutosInactividad} min de inactividad.`
-          );
-        }
-
-        window.dispatchEvent(new Event('murillo-sesion-changed'));
-
+        // El cierre real lo hace el servidor: cookie httpOnly invalidada.
         await fetch('/api/auth/logout', {
           method: 'POST',
           cache: 'no-store',
         });
-      } catch {}
+      } catch {
+        // si no hay red, el middleware actuará cuando expire la cookie
+      }
+
+      if (motivo === 'inactividad') {
+        try {
+          sessionStorage.setItem(
+            'murillo_motivo_salida',
+            `Sesión cerrada automáticamente tras ${minutosInactividad} min de inactividad.`
+          );
+        } catch {
+          // sin sessionStorage seguimos redirigiendo
+        }
+      }
 
       router.replace(redirectTo);
     },
@@ -90,11 +82,6 @@ export function GestorSesionInactividad({
   }, [limpiarSesionYRedirigir, minutosInactividad]);
 
   useEffect(() => {
-    try {
-      const sesion = localStorage.getItem(STORAGE_SESION_ACTIVA_KEY);
-      if (!sesion) return;
-    } catch {}
-
     reiniciarTemporizador();
 
     const eventosActividad: (keyof WindowEventMap)[] = [

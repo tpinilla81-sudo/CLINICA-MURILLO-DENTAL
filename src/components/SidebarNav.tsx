@@ -3,27 +3,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import {
-  CLINICAS_INICIALES,
-  CUENTAS_INICIALES,
-  ClinicaItem,
-  CuentaAcceso,
-  SeccionIndice,
-  STORAGE_CLINICAS_KEY,
-  STORAGE_CLINICA_ACTIVA_KEY,
-  STORAGE_CUENTAS_KEY,
-  STORAGE_SESION_ACTIVA_KEY,
-} from '@/lib/datosClinica';
+import { useSesion } from '@/hooks/useSesion';
+import { useClinicaActiva } from '@/hooks/useClinicaActiva';
 
-interface SesionActiva {
-  cuentaId: string;
-  rol: 'GESTOR' | 'PROFESIONAL';
-  nombre: string;
-  clinicaId: string;
-}
+/**
+ * Navegación lateral. Misma estética que siempre, pero la sesión y las
+ * clínicas ahora salen del servidor (cookie verificada + /api/clinicas) en
+ * lugar del localStorage editable. «Cambiar usuario / Salir» cierra sesión de
+ * verdad (POST /api/auth/logout) en lugar de dejar la cookie viva.
+ */
 
 const SECCION_LINKS_PROFESIONAL: {
-  seccion: SeccionIndice;
+  seccion: string;
   href: string;
   label: string;
   tag: string | null;
@@ -52,18 +43,11 @@ const GESTOR_NAV_LINKS: {
 
 export function SidebarNav() {
   const pathname = usePathname();
+  const { sesion } = useSesion();
+  const { clinicas, clinicaActivaId, seleccionarClinica } = useClinicaActiva();
+
   const [collapsed, setCollapsed] = useState(false);
   const [tabActual, setTabActual] = useState<string>('clinicas');
-
-  const [clinicas, setClinicas] = useState<ClinicaItem[]>(CLINICAS_INICIALES);
-  const [cuentas, setCuentas] = useState<CuentaAcceso[]>(CUENTAS_INICIALES);
-  const [sesion, setSesion] = useState<SesionActiva>({
-    cuentaId: CUENTAS_INICIALES[0].id,
-    rol: CUENTAS_INICIALES[0].rol,
-    nombre: CUENTAS_INICIALES[0].nombre,
-    clinicaId: CLINICAS_INICIALES[0].id,
-  });
-  const [activaId, setActivaId] = useState<string>(CLINICAS_INICIALES[0].id);
 
   useEffect(() => {
     const leerTab = () => {
@@ -85,123 +69,21 @@ export function SidebarNav() {
     };
   }, [pathname]);
 
-  useEffect(() => {
-    const syncAll = () => {
-      try {
-        const rawCli =
-          localStorage.getItem(STORAGE_CLINICAS_KEY) ||
-          localStorage.getItem('murillo_clinicas');
-        const listCli: ClinicaItem[] = rawCli
-          ? JSON.parse(rawCli)
-          : CLINICAS_INICIALES;
-        const validCli =
-          Array.isArray(listCli) && listCli.length ? listCli : CLINICAS_INICIALES;
-        setClinicas(validCli);
+  const esGestor = sesion?.rol === 'GESTOR';
 
-        const rawCta = localStorage.getItem(STORAGE_CUENTAS_KEY);
-        const listCta: CuentaAcceso[] = rawCta
-          ? JSON.parse(rawCta)
-          : CUENTAS_INICIALES;
-        const validCta =
-          Array.isArray(listCta) && listCta.length ? listCta : CUENTAS_INICIALES;
-        setCuentas(validCta);
+  const clinicasVisibles = useMemo(() => {
+    if (!sesion) return clinicas;
+    if (esGestor) return clinicas;
+    return clinicas.filter((c) => sesion.clinicasPermitidas.includes(c.id));
+  }, [clinicas, sesion, esGestor]);
 
-        let currentSesion: SesionActiva = {
-          cuentaId: validCta[0].id,
-          rol: validCta[0].rol,
-          nombre: validCta[0].nombre,
-          clinicaId: validCli[0].id,
-        };
-
-        const rawSes =
-          localStorage.getItem(STORAGE_SESION_ACTIVA_KEY) ||
-          localStorage.getItem('murillo_sesion_activa');
-        if (rawSes) {
-          const parsed = JSON.parse(rawSes);
-          const foundCuenta =
-            validCta.find((c) => c.id === parsed.cuentaId) || validCta[0];
-          const rolReal: 'GESTOR' | 'PROFESIONAL' =
-            parsed.rol === 'GESTOR' || parsed.rol === 'PROFESIONAL'
-              ? parsed.rol
-              : foundCuenta.rol;
-
-          currentSesion = {
-            cuentaId: foundCuenta.id,
-            rol: rolReal,
-            nombre: parsed.nombre || foundCuenta.nombre,
-            clinicaId: parsed.clinicaId || validCli[0].id,
-          };
-        }
-        setSesion(currentSesion);
-
-        const savedActive =
-          localStorage.getItem(STORAGE_CLINICA_ACTIVA_KEY) ||
-          localStorage.getItem('murillo_clinica_activa') ||
-          currentSesion.clinicaId;
-        const cuentaActual =
-          validCta.find((c) => c.id === currentSesion.cuentaId) || validCta[0];
-        const esGestorActual =
-          currentSesion.rol === 'GESTOR' || cuentaActual.rol === 'GESTOR';
-
-        const permitidas = esGestorActual
-          ? validCli
-          : validCli.filter((cl) =>
-              cuentaActual.clinicasPermitidas.includes(cl.id)
-            );
-
-        const targetId =
-          permitidas.find((cl) => cl.id === savedActive)?.id ||
-          permitidas[0]?.id ||
-          validCli[0].id;
-
-        setActivaId(targetId);
-      } catch {}
-    };
-
-    syncAll();
-    window.addEventListener('storage', syncAll);
-    window.addEventListener('murillo-clinica-changed', syncAll);
-    window.addEventListener('murillo-sesion-changed', syncAll);
-    return () => {
-      window.removeEventListener('storage', syncAll);
-      window.removeEventListener('murillo-clinica-changed', syncAll);
-      window.removeEventListener('murillo-sesion-changed', syncAll);
-    };
-  }, []);
-
-  const cuentaActual = useMemo(
-    () => cuentas.find((c) => c.id === sesion.cuentaId) || cuentas[0],
-    [cuentas, sesion.cuentaId]
-  );
-
-  const esGestor = sesion.rol === 'GESTOR' || cuentaActual?.rol === 'GESTOR';
-
-  const clinicasPermitidas = useMemo(() => {
-    if (!cuentaActual || esGestor) return clinicas;
-    return clinicas.filter((cl) =>
-      cuentaActual.clinicasPermitidas.includes(cl.id)
-    );
-  }, [clinicas, cuentaActual, esGestor]);
-
-  if (pathname === '/') {
-    return null;
-  }
-
-  function onChangeClinica(nextId: string) {
-    setActivaId(nextId);
+  async function cerrarSesion() {
     try {
-      localStorage.setItem(STORAGE_CLINICA_ACTIVA_KEY, nextId);
-      localStorage.setItem('murillo_clinica_activa', nextId);
-      const rawSes = localStorage.getItem(STORAGE_SESION_ACTIVA_KEY);
-      if (rawSes) {
-        const parsed = JSON.parse(rawSes);
-        localStorage.setItem(
-          STORAGE_SESION_ACTIVA_KEY,
-          JSON.stringify({ ...parsed, clinicaId: nextId })
-        );
-      }
-      window.dispatchEvent(new Event('murillo-clinica-changed'));
-    } catch {}
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // La cookie caducará en el servidor o el middleware redirigirá.
+    }
+    window.location.assign('/');
   }
 
   function seleccionarTabGestor(tab: 'clinicas' | 'profesionales') {
@@ -212,18 +94,24 @@ export function SidebarNav() {
       url.searchParams.set('tab', tab);
       window.history.pushState({}, '', url.toString());
       window.dispatchEvent(new Event('murillo-gestor-vista-changed'));
-    } catch {}
+    } catch {
+      // navegación por URL seguirá funcionando
+    }
+  }
+
+  if (pathname === '/' || !sesion) {
+    return null;
   }
 
   const profesionalLinks = SECCION_LINKS_PROFESIONAL.filter((sec) =>
-    cuentaActual?.seccionesPermitidas.includes(sec.seccion)
+    sesion.seccionesPermitidas.includes(sec.seccion)
   );
 
   return (
     <aside className={collapsed ? 'sidebar is-collapsed' : 'sidebar'}>
       <div>
         <div className="sidebar-top">
-          <Link href="/" className="sidebar-brand" title="Entrada Principal">
+          <Link href={esGestor ? '/gestor' : '/inicio-profesional'} className="sidebar-brand" title="Panel principal">
             <svg
               xmlns="http://www.w3.org/2000/svg"
               viewBox="0 0 420 96"
@@ -285,9 +173,7 @@ export function SidebarNav() {
             type="button"
             onClick={() => setCollapsed((prev) => !prev)}
             className="sidebar-toggle"
-            aria-label={
-              collapsed ? 'Expandir menú lateral' : 'Contraer menú lateral'
-            }
+            aria-label={collapsed ? 'Expandir menú lateral' : 'Contraer menú lateral'}
             title={collapsed ? 'Expandir menú' : 'Contraer menú'}
           >
             {collapsed ? '→' : '←'}
@@ -322,12 +208,10 @@ export function SidebarNav() {
                 marginTop: '2px',
               }}
             >
-              {esGestor
-                ? 'Gestor · Administración de clínicas'
-                : 'Profesional'}
+              {esGestor ? 'Gestor · Administración de clínicas' : 'Profesional'}
             </div>
 
-            {!esGestor && (
+            {!esGestor && clinicasVisibles.length > 0 && (
               <>
                 <div
                   style={{
@@ -343,8 +227,8 @@ export function SidebarNav() {
                 </div>
                 <select
                   aria-label="Seleccionar clínica activa"
-                  value={activaId}
-                  onChange={(e) => onChangeClinica(e.target.value)}
+                  value={clinicaActivaId}
+                  onChange={(e) => seleccionarClinica(e.target.value)}
                   style={{
                     width: '100%',
                     height: '30px',
@@ -356,13 +240,9 @@ export function SidebarNav() {
                     borderRadius: '5px',
                   }}
                 >
-                  {clinicasPermitidas.map((c) => (
+                  {clinicasVisibles.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.codigo} ·{' '}
-                      {c.nombre.replace(
-                        'Clínica Dental Dr. Pablo Murillo — ',
-                        ''
-                      )}
+                      {c.codigo} · {c.nombre}
                     </option>
                   ))}
                 </select>
@@ -385,9 +265,7 @@ export function SidebarNav() {
                       key={item.href}
                       type="button"
                       onClick={() => seleccionarTabGestor(item.tab!)}
-                      className={
-                        isActive ? 'sidebar-link is-active' : 'sidebar-link'
-                      }
+                      className={isActive ? 'sidebar-link is-active' : 'sidebar-link'}
                       style={{
                         width: '100%',
                         textAlign: 'left',
@@ -396,9 +274,7 @@ export function SidebarNav() {
                         cursor: 'pointer',
                       }}
                     >
-                      <span>
-                        {collapsed ? item.label.slice(0, 3) : item.label}
-                      </span>
+                      <span>{collapsed ? item.label.slice(0, 3) : item.label}</span>
                       {!collapsed && item.tag && (
                         <span className="sidebar-tag">{item.tag}</span>
                       )}
@@ -410,13 +286,9 @@ export function SidebarNav() {
                   <Link
                     key={item.href}
                     href={item.href}
-                    className={
-                      isActive ? 'sidebar-link is-active' : 'sidebar-link'
-                    }
+                    className={isActive ? 'sidebar-link is-active' : 'sidebar-link'}
                   >
-                    <span>
-                      {collapsed ? item.label.slice(0, 3) : item.label}
-                    </span>
+                    <span>{collapsed ? item.label.slice(0, 3) : item.label}</span>
                     {!collapsed && item.tag && (
                       <span className="sidebar-tag">{item.tag}</span>
                     )}
@@ -425,20 +297,15 @@ export function SidebarNav() {
               })
             : profesionalLinks.map((item) => {
                 const isActive =
-                  pathname === item.href ||
-                  pathname.startsWith(`${item.href}/`);
+                  pathname === item.href || pathname.startsWith(`${item.href}/`);
 
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
-                    className={
-                      isActive ? 'sidebar-link is-active' : 'sidebar-link'
-                    }
+                    className={isActive ? 'sidebar-link is-active' : 'sidebar-link'}
                   >
-                    <span>
-                      {collapsed ? item.label.slice(0, 3) : item.label}
-                    </span>
+                    <span>{collapsed ? item.label.slice(0, 3) : item.label}</span>
                     {!collapsed && item.tag && (
                       <span className="sidebar-tag">{item.tag}</span>
                     )}
@@ -457,10 +324,12 @@ export function SidebarNav() {
           {!collapsed && <span>{esGestor ? 'Gestor' : sesion.nombre}</span>}
         </div>
         {!collapsed && (
-          <Link
-            href="/"
+          <button
+            type="button"
+            onClick={() => void cerrarSesion()}
             style={{
               display: 'block',
+              width: '100%',
               textAlign: 'center',
               padding: '6px 8px',
               fontSize: '11px',
@@ -469,10 +338,11 @@ export function SidebarNav() {
               backgroundColor: '#eef7f9',
               border: '1px solid #bddbe2',
               borderRadius: '5px',
+              cursor: 'pointer',
             }}
           >
             Cambiar usuario / Salir
-          </Link>
+          </button>
         )}
       </div>
     </aside>

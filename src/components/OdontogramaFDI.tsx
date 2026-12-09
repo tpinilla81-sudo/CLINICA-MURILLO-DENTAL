@@ -1,7 +1,15 @@
 'use client';
 
 import React from 'react';
-import { EstadoPiezaDental } from '@/lib/datosClinica';
+
+export type EstadoPiezaDental =
+  | 'sano'
+  | 'caries'
+  | 'obturacion'
+  | 'corona'
+  | 'implante'
+  | 'endodoncia'
+  | 'ausente';
 
 export type CaraDental = 'V' | 'L' | 'M' | 'D' | 'O';
 

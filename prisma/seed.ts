@@ -1,18 +1,146 @@
-import { PrismaClient, AppointmentStatus, BudgetStatus, PaymentStatus, PaymentMethod } from "@prisma/client";
-import { PrismaPg } from "@prisma/adapter-pg";
-import "dotenv/config";
-const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }) });
+import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import 'dotenv/config';
+import { hashearPassword } from '../src/lib/seguridadPassword';
+
+const prisma = new PrismaClient({
+  adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }),
+});
+
+/**
+ * Seed de arranque (según lo acordado):
+ *  - Las 3 clínicas reales del cliente con sus gabinetes/sillones.
+ *  - Una única cuenta de gestor general con contraseña inicial ADMIN_PASSWORD.
+ *  - El resto de cuentas se crean desde la propia app (/profesionales o
+ *    /gestor?tab=profesionales) con hash scrypt verificado en el login.
+ */
+
+const CLINICAS_INICIALES: {
+  id: string;
+  codigo: string;
+  nombre: string;
+  ciudad: string;
+  direccion: string;
+  telefono: string;
+  horaInicio: number;
+  horaFin: number;
+  sillones: { nombre: string; tipo: string }[];
+}[] = [
+  {
+    id: 'clinica-zaragoza-madrid',
+    codigo: 'ZGM',
+    nombre: 'Clínica Zaragoza - Madrid',
+    ciudad: 'Zaragoza',
+    direccion: 'Pº Independencia / Zona Centro',
+    telefono: '976 000 101',
+    horaInicio: 9,
+    horaFin: 20,
+    sillones: [
+      { nombre: 'Gabinete 1', tipo: 'General' },
+      { nombre: 'Gabinete 2', tipo: 'Cirugía' },
+    ],
+  },
+  {
+    id: 'clinica-cortes-navarra',
+    codigo: 'CRT',
+    nombre: 'Clínica Cortés - Navarra',
+    ciudad: 'Cortes / Tudela (Navarra)',
+    direccion: 'Zona Ribera - Navarra',
+    telefono: '948 000 102',
+    horaInicio: 9,
+    horaFin: 20,
+    sillones: [{ nombre: 'Gabinete 1', tipo: 'General' }],
+  },
+  {
+    id: 'clinica-zaragoza-cadena',
+    codigo: 'ZGC',
+    nombre: 'Clínica Zaragoza - Cadena',
+    ciudad: 'Zaragoza',
+    direccion: 'Sector Cadena',
+    telefono: '976 000 103',
+    horaInicio: 9,
+    horaFin: 20,
+    sillones: [{ nombre: 'Gabinete 1', tipo: 'Estética' }],
+  },
+];
+
 async function main() {
-  const now = new Date();
-  const draElena = await prisma.staffMember.upsert({ where: { id: "staff-elena-ortiz" }, update: { firstName: "Elena", lastName: "Ortiz Navarro", role: "DOCTOR", isActive: true, updatedAt: now }, create: { id: "staff-elena-ortiz", firstName: "Elena", lastName: "Ortiz Navarro", email: "elena.ortiz@clinica-demo.local", phone: "+34600111222", role: "DOCTOR", isActive: true, updatedAt: now } });
-  const recepcionLucia = await prisma.staffMember.upsert({ where: { id: "staff-lucia-mendez" }, update: { firstName: "Lucía", lastName: "Méndez Sanz", role: "RECEPTION", isActive: true, updatedAt: now }, create: { id: "staff-lucia-mendez", firstName: "Lucía", lastName: "Méndez Sanz", email: "lucia.mendez@clinica-demo.local", phone: "+34600333444", role: "RECEPTION", isActive: true, updatedAt: now } });
-  const procRevision = await prisma.procedure.upsert({ where: { id: "proc-revision-oclusion" }, update: { name: "Revisión y ajuste oclusal", price: 65, durationMin: 30, isActive: true, updatedAt: now }, create: { id: "proc-revision-oclusion", name: "Revisión y ajuste oclusal", price: 65, durationMin: 30, isActive: true, updatedAt: now } });
-  const procHigiene = await prisma.procedure.upsert({ where: { id: "proc-higiene-dental" }, update: { name: "Profilaxis / Higiene dental", price: 75, durationMin: 45, isActive: true, updatedAt: now }, create: { id: "proc-higiene-dental", name: "Profilaxis / Higiene dental", price: 75, durationMin: 45, isActive: true, updatedAt: now } });
-  const paciente1 = await prisma.patient.upsert({ where: { id: "pac-demo-001" }, update: { firstName: "Carlos", lastName: "Ruiz Jiménez", updatedAt: now }, create: { id: "pac-demo-001", legacyOid: 1001, firstName: "Carlos", lastName: "Ruiz Jiménez", dni: "12345678A", phone: "+34611223344", email: "carlos.ruiz.demo@example.local", allergies: "Penicilina", notes: "Control tras corona pieza 16.", updatedAt: now } });
-  const paciente2 = await prisma.patient.upsert({ where: { id: "pac-demo-002" }, update: { firstName: "María", lastName: "López Gómez", updatedAt: now }, create: { id: "pac-demo-002", legacyOid: 1002, firstName: "María", lastName: "López Gómez", dni: "87654321B", phone: "+34622334455", email: "maria.lopez.demo@example.local", notes: "Higiene y revisión semestral.", updatedAt: now } });
-  await prisma.appointment.upsert({ where: { id: "cita-demo-001" }, update: { status: AppointmentStatus.CONFIRMED, updatedAt: now }, create: { id: "cita-demo-001", patientId: paciente1.id, doctorId: draElena.id, startAt: new Date(Date.now() + 86400000), durationMin: 30, status: AppointmentStatus.CONFIRMED, quickNote: "Revisión y control oclusal", comment: "Confirmada por " + recepcionLucia.firstName, updatedAt: now } });
-  await prisma.budget.upsert({ where: { id: "presupuesto-demo-001" }, update: { status: BudgetStatus.ACCEPTED, updatedAt: now }, create: { id: "presupuesto-demo-001", patientId: paciente1.id, status: BudgetStatus.ACCEPTED, discount: 0, total: 65, grandTotal: 65, notes: "Presupuesto inicial de control", updatedAt: now } });
-  await prisma.invoice.upsert({ where: { id: "factura-demo-001" }, update: { paymentStatus: PaymentStatus.PAID, updatedAt: now }, create: { id: "factura-demo-001", invoiceNumber: "FAC-DEMO-001", patientId: paciente2.id, doctorId: draElena.id, discount: 0, total: procHigiene.price, grandTotal: procHigiene.price, paymentStatus: PaymentStatus.PAID, paymentMethod: PaymentMethod.CARD, updatedAt: now } });
-  console.log("Seed completado:", { draElena: draElena.id, paciente1: paciente1.id, paciente2: paciente2.id, procRevision: procRevision.id });
+  const contrasenaInicial = process.env.ADMIN_PASSWORD?.trim();
+
+  if (!contrasenaInicial) {
+    throw new Error(
+      'Falta ADMIN_PASSWORD en el entorno. Ejecuta el seed con: ADMIN_PASSWORD="tu-clave" npx prisma db seed'
+    );
+  }
+
+  // 1. Clínicas y sus gabinetes (idempotente por id)
+  for (const clinica of CLINICAS_INICIALES) {
+    await prisma.clinica.upsert({
+      where: { id: clinica.id },
+      update: {
+        codigo: clinica.codigo,
+        nombre: clinica.nombre,
+        ciudad: clinica.ciudad,
+        direccion: clinica.direccion,
+        telefono: clinica.telefono,
+        horaInicio: clinica.horaInicio,
+        horaFin: clinica.horaFin,
+        activa: true,
+      },
+      create: {
+        id: clinica.id,
+        codigo: clinica.codigo,
+        nombre: clinica.nombre,
+        ciudad: clinica.ciudad,
+        direccion: clinica.direccion,
+        telefono: clinica.telefono,
+        activa: true,
+        horaInicio: clinica.horaInicio,
+        horaFin: clinica.horaFin,
+        sillones: {
+          create: clinica.sillones.map((s) => ({ nombre: s.nombre, tipo: s.tipo })),
+        },
+      },
+    });
+    console.log(`Clínica lista: ${clinica.nombre}`);
+  }
+
+  // 2. Cuenta de gestor general (idempotente por email)
+  const gestor = await prisma.usuario.upsert({
+    where: { email: 'gestor@clinica.local' },
+    update: {
+      activo: true,
+      rol: 'GERENCIA',
+      especialidad: 'Dirección y Administración Multiclínica',
+      nombre: 'Gestor General',
+      apellidos: '',
+    },
+    create: {
+      nombre: 'Gestor General',
+      apellidos: '',
+      email: 'gestor@clinica.local',
+      rol: 'GERENCIA',
+      activo: true,
+      passwordHash: hashearPassword(contrasenaInicial),
+      especialidad: 'Dirección y Administración Multiclínica',
+      clinicasPermitidas: [],
+      seccionesPermitidas: ['agenda', 'pacientes', 'presupuestos', 'operativa', 'clinicas'],
+    },
+  });
+
+  console.log('Seed completado.');
+  console.log('  · Cuenta de acceso: «Gestor General» / gestor@clinica.local');
+  console.log(
+    '  · Contraseña: la indicada en ADMIN_PASSWORD (cámbiala pronto desde Profesionales).'
+  );
+  console.log(`  · Id de gestor: ${gestor.id}`);
 }
-main().catch((e) => { console.error(e); process.exit(1); }).finally(async () => { await prisma.$disconnect(); });
+
+main()
+  .catch((e) => {
+    console.error(e);
+    process.exit(1);
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+  });

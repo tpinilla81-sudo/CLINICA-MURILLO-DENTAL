@@ -1,48 +1,25 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { STORAGE_SESION_ACTIVA_KEY } from '@/components/LoginPortal';
+import React from 'react';
+import { usePathname } from 'next/navigation';
+import { useSesion } from '@/hooks/useSesion';
 
-interface SesionActiva {
-  nombre?: string;
-  rol?: string;
-  clinicaId?: string;
-  secciones?: string[];
-}
+/**
+ * Guardia de montaje para páginas de gestión. La sesión es ahora una cookie
+ * verificada en servidor (middleware.ts); la versión anterior CREABA una
+ * sesión de gestor por defecto en localStorage si no existía.
+ */
+export function AuthGuard({ children }: { children: React.ReactNode }) {
+  const { estado } = useSesion();
+  const pathname = usePathname();
 
-interface AuthGuardProps {
-  children: React.ReactNode;
-  rolRequerido?: string;
-  seccionRequerida?: string;
-}
+  if (pathname === '/') {
+    return <>{children}</>;
+  }
 
-const SESION_POR_DEFECTO: SesionActiva = {
-  nombre: 'Gestor',
-  rol: 'GESTOR',
-  secciones: ['agenda', 'clinicas', 'profesionales', 'pacientes', 'presupuestos', 'operativa'],
-};
-
-export function AuthGuard({ children }: AuthGuardProps) {
-  const [listo, setListo] = useState<boolean>(false);
-
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_SESION_ACTIVA_KEY);
-      if (!raw) {
-        localStorage.setItem(
-          STORAGE_SESION_ACTIVA_KEY,
-          JSON.stringify(SESION_POR_DEFECTO)
-        );
-      }
-    } catch {}
-    setListo(true);
-  }, []);
-
-  if (!listo) {
+  if (estado === 'cargando') {
     return (
-      <main className="p-6 text-sm text-slate-600">
-        Cargando vista...
-      </main>
+      <main className="p-6 text-sm text-slate-600">Cargando vista...</main>
     );
   }
 

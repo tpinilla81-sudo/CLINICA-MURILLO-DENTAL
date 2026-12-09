@@ -1,64 +1,91 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import {
-  CLINICAS_INICIALES,
-  ClinicaItem,
-  STORAGE_CLINICAS_KEY,
-  STORAGE_CLINICA_ACTIVA_KEY,
-} from '@/components/ClinicasManager';
-import { STORAGE_SESION_ACTIVA_KEY } from '@/components/LoginPortal';
+import { useSesion } from './useSesion';
+
+/**
+ * Clínica activa: preferencia de UI guardada en localStorage (sin valor de
+ * seguridad) y validada contra las clínicas que el servidor devuelve.
+ */
+
+export const STORAGE_CLINICA_ACTIVA_KEY = 'murillo_clinica_activa_v1';
+export const EVENTO_CLINICA_CAMBIADA = 'murillo-clinica-changed';
+
+export interface ClinicaResumen {
+  id: string;
+  codigo: string;
+  nombre: string;
+  ciudad: string;
+  direccion: string;
+  telefono: string;
+  activa: boolean;
+  horaInicio: number;
+  horaFin: number;
+  profesionales: { id: string; nombre: string; especialidad?: string; color?: string }[];
+  despachos: { id: string; nombre: string; tipo?: string }[];
+}
 
 export function useClinicaActiva() {
-  const [clinicas, setClinicas] = useState<ClinicaItem[]>(CLINICAS_INICIALES);
-  const [clinicaActivaId, setClinicaActivaIdState] = useState<string>(
-    CLINICAS_INICIALES[0].id
-  );
+  const { sesion } = useSesion();
+  const [clinicas, setClinicas] = useState<ClinicaResumen[]>([]);
+  const [clinicaActivaId, setClinicaActivaId] = useState<string>('');
+  const [cargando, setCargando] = useState(true);
+
+  const cargarClinicas = useCallback(async () => {
+    try {
+      const res = await fetch('/api/clinicas', { cache: 'no-store' });
+      if (res.ok) {
+        const data = (await res.json()) as { ok: boolean; clinicas?: ClinicaResumen[] };
+        if (data.ok && Array.isArray(data.clinicas)) {
+          const lista = data.clinicas.filter(
+            (c) => sesion?.rol === 'GESTOR' || c.activa !== false
+          );
+          setClinicas(lista);
+
+          setClinicaActivaId((prev) => {
+            const guardada =
+              typeof window !== 'undefined'
+                ? localStorage.getItem(STORAGE_CLINICA_ACTIVA_KEY) || ''
+                : '';
+            if (lista.some((c) => c.id === prev)) return prev;
+            if (guardada && lista.some((c) => c.id === guardada)) return guardada;
+            return lista[0]?.id || '';
+          });
+        }
+      }
+    } catch {
+      // La UI seguirá con las clínicas ya cargadas.
+    } finally {
+      setCargando(false);
+    }
+  }, [sesion?.rol]);
 
   useEffect(() => {
-    const sync = () => {
-      try {
-        const rawCli = localStorage.getItem(STORAGE_CLINICAS_KEY);
-        const list: ClinicaItem[] = rawCli ? JSON.parse(rawCli) : CLINICAS_INICIALES;
-        const validList =
-          Array.isArray(list) && list.length ? list : CLINICAS_INICIALES;
-        setClinicas(validList);
+    if (sesion) {
+      void cargarClinicas();
+    }
+  }, [sesion, cargarClinicas]);
 
-        const savedId = localStorage.getItem(STORAGE_CLINICA_ACTIVA_KEY);
-        const targetId =
-          savedId && validList.some((c) => c.id === savedId)
-            ? savedId
-            : validList[0].id;
-        setClinicaActivaIdState(targetId);
-      } catch {
-        setClinicas(CLINICAS_INICIALES);
-        setClinicaActivaIdState(CLINICAS_INICIALES[0].id);
-      }
+  useEffect(() => {
+    const onCambio = () => {
+      void cargarClinicas();
     };
-
-    sync();
-    window.addEventListener('storage', sync);
-    window.addEventListener('murillo-clinica-changed', sync);
+    window.addEventListener(EVENTO_CLINICA_CAMBIADA, onCambio);
+    window.addEventListener('storage', onCambio);
     return () => {
-      window.removeEventListener('storage', sync);
-      window.removeEventListener('murillo-clinica-changed', sync);
+      window.removeEventListener(EVENTO_CLINICA_CAMBIADA, onCambio);
+      window.removeEventListener('storage', onCambio);
     };
-  }, []);
+  }, [cargarClinicas]);
 
-  const setClinicaActivaId = useCallback((nextId: string) => {
-    setClinicaActivaIdState(nextId);
+  const seleccionarClinica = useCallback((id: string) => {
+    setClinicaActivaId(id);
     try {
-      localStorage.setItem(STORAGE_CLINICA_ACTIVA_KEY, nextId);
-      const rawSes = localStorage.getItem(STORAGE_SESION_ACTIVA_KEY);
-      if (rawSes) {
-        const parsed = JSON.parse(rawSes);
-        localStorage.setItem(
-          STORAGE_SESION_ACTIVA_KEY,
-          JSON.stringify({ ...parsed, clinicaId: nextId })
-        );
-      }
-      window.dispatchEvent(new Event('murillo-clinica-changed'));
-    } catch {}
+      localStorage.setItem(STORAGE_CLINICA_ACTIVA_KEY, id);
+      window.dispatchEvent(new Event(EVENTO_CLINICA_CAMBIADA));
+    } catch {
+      // sin localStorage seguimos funcionando en memoria
+    }
   }, []);
 
   const clinicaActiva =
@@ -67,7 +94,9 @@ export function useClinicaActiva() {
   return {
     clinicas,
     clinicaActiva,
-    clinicaActivaId: clinicaActiva?.id || '',
-    setClinicaActivaId,
+    clinicaActivaId,
+    seleccionarClinica,
+    cargando,
+    recargar: cargarClinicas,
   };
 }

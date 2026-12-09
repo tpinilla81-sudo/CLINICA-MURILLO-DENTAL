@@ -1,136 +1,124 @@
-import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@/lib/prisma';
+import { verificarPassword } from '@/lib/seguridadPassword';
+import {
+  NOMBRE_COOKIE_SESION,
+  SeccionApp,
+  TODAS_LAS_SECCIONES,
+  crearTokenSesion,
+  opcionesCookieSesion,
+} from '@/lib/firmaSesion';
+import { registrarEventoAuditoria } from '@/lib/auditoria';
 
-export type RolUsuario = 'GESTOR' | 'PROFESIONAL';
+/**
+ * Login REAL: verifica la contraseña (scrypt) contra Usuario.passwordHash.
+ * La versión anterior no pedía contraseña y creaba una sesión de GESTOR para
+ * cualquier nombre desconocido.
+ */
 
-export interface UsuarioSesion {
-  id: string;
-  nombre: string;
-  rol: RolUsuario;
-  clinicasPermitidas: string[];
-  seccionesPermitidas: string[];
-}
-
-const USUARIOS_POR_DEFECTO: Record<string, UsuarioSesion> = {
-  'cuenta-gestor': {
-    id: 'cuenta-gestor',
-    nombre: 'Gestor General',
-    rol: 'GESTOR',
-    clinicasPermitidas: [],
-    seccionesPermitidas: ['agenda', 'pacientes', 'presupuestos', 'operativa', 'clinicas'],
-  },
-  'cuenta-pablo': {
-    id: 'cuenta-pablo',
-    nombre: 'Dr. Pablo Murillo',
-    rol: 'PROFESIONAL',
-    clinicasPermitidas: ['clinica-zaragoza-madrid', 'clinica-cortes-navarra'],
-    seccionesPermitidas: ['agenda', 'pacientes', 'presupuestos'],
-  },
-  'cuenta-diego': {
-    id: 'cuenta-diego',
-    nombre: 'Dr. Diego',
-    rol: 'PROFESIONAL',
-    clinicasPermitidas: ['clinica-zaragoza-madrid'],
-    seccionesPermitidas: ['agenda', 'pacientes'],
-  },
-  'cuenta-patricia': {
-    id: 'cuenta-patricia',
-    nombre: 'Dra. Patricia',
-    rol: 'PROFESIONAL',
-    clinicasPermitidas: ['clinica-zaragoza-cadena'],
-    seccionesPermitidas: ['agenda', 'pacientes', 'presupuestos', 'operativa'],
-  },
-};
-
-function firmarTokenSesion(payload: object, secret: string): string {
-  const dataB64 = Buffer.from(JSON.stringify(payload)).toString('base64url');
-  const firma = crypto
-    .createHmac('sha256', secret)
-    .update(dataB64)
-    .digest('base64url');
-  return `${dataB64}.${firma}`;
-}
-
-function resolverUsuario(identificador: string): UsuarioSesion {
-  const limpio = identificador.trim();
-  if (limpio && USUARIOS_POR_DEFECTO[limpio]) {
-    return USUARIOS_POR_DEFECTO[limpio];
-  }
-
-  const coincidePorNombre = Object.values(USUARIOS_POR_DEFECTO).find(
-    (u) => u.nombre.toLowerCase() === limpio.toLowerCase()
-  );
-  if (coincidePorNombre) {
-    return coincidePorNombre;
-  }
-
-  return {
-    id: limpio || 'cuenta-gestor',
-    nombre: limpio || 'Gestor General',
-    rol: 'GESTOR',
-    clinicasPermitidas: [],
-    seccionesPermitidas: ['agenda', 'pacientes', 'presupuestos', 'operativa', 'clinicas'],
-  };
+function rolAppDe(rolBd: string): 'GESTOR' | 'PROFESIONAL' {
+  return rolBd === 'ADMIN' || rolBd === 'GERENCIA' ? 'GESTOR' : 'PROFESIONAL';
 }
 
 export async function POST(req: NextRequest) {
   try {
-    let body: { id?: string; usuario?: string; nombre?: string; rol?: RolUsuario } = {};
+    let body: { usuario?: string; password?: string } = {};
     try {
-      body = (await req.json()) as {
-        id?: string;
-        usuario?: string;
-        nombre?: string;
-        rol?: RolUsuario;
-      };
+      body = (await req.json()) as { usuario?: string; password?: string };
     } catch {
-      body = {};
+      return NextResponse.json(
+        { ok: false, error: 'Cuerpo JSON no válido.' },
+        { status: 400 }
+      );
     }
 
-    const identificador = (body.id || body.usuario || body.nombre || 'cuenta-gestor').trim();
-    const baseUser = resolverUsuario(identificador);
-    const usuario: UsuarioSesion = {
-      ...baseUser,
-      nombre: (body.nombre || baseUser.nombre).trim() || baseUser.nombre,
-      rol: body.rol === 'PROFESIONAL' || body.rol === 'GESTOR' ? body.rol : baseUser.rol,
-    };
+    const identificador = String(body.usuario ?? '').trim();
+    const password = String(body.password ?? '');
 
-    const secret =
-      process.env.SESSION_SECRET ||
-      process.env.AUTH_SECRET ||
-      'dev-fallback-secret-clinica-murillo';
+    if (!identificador || !password) {
+      return NextResponse.json(
+        { ok: false, error: 'Introduce tu usuario/email y tu contraseña.' },
+        { status: 400 }
+      );
+    }
 
-    const token = firmarTokenSesion(
-      {
-        sub: usuario.id,
-        usuarioId: usuario.id,
-        nombre: usuario.nombre,
-        rol: usuario.rol,
-        clinicasPermitidas: usuario.clinicasPermitidas,
-        seccionesPermitidas: usuario.seccionesPermitidas,
-        exp: Date.now() + 1000 * 60 * 60 * 24 * 7,
+    const usuario = await prisma.usuario.findFirst({
+      where: {
+        OR: [
+          { email: identificador.toLowerCase() },
+          { nombre: identificador },
+        ],
       },
-      secret
+    });
+
+    const credencialesValidas =
+      usuario !== null &&
+      usuario.activo &&
+      Boolean(usuario.passwordHash) &&
+      verificarPassword(password, usuario.passwordHash as string);
+
+    if (!credencialesValidas) {
+      await registrarEventoAuditoria(prisma, {
+        accion: 'LOGIN_ERROR',
+        entidad: 'Usuario',
+        detalle: `Intento de acceso con el identificador «${identificador}».`,
+      });
+      // Mensaje genérico: no revelamos si el usuario existe.
+      return NextResponse.json(
+        { ok: false, error: 'Usuario o contraseña incorrectos.' },
+        { status: 401 }
+      );
+    }
+
+    const usuarioActivo = usuario as NonNullable<typeof usuario>;
+    const rolApp = rolAppDe(usuarioActivo.rol);
+
+    const seccionesPermitidas: SeccionApp[] = usuarioActivo.seccionesPermitidas.filter(
+      (s): s is SeccionApp => TODAS_LAS_SECCIONES.includes(s as SeccionApp)
     );
+
+    const { token, maxAgeSegundos } = crearTokenSesion({
+      usuarioId: usuarioActivo.id,
+      nombre: `${usuarioActivo.nombre} ${usuarioActivo.apellidos}`.trim(),
+      rol: rolApp,
+      clinicasPermitidas: usuarioActivo.clinicasPermitidas,
+      seccionesPermitidas,
+    });
+
+    await registrarEventoAuditoria(prisma, {
+      usuarioId: usuarioActivo.id,
+      accion: 'LOGIN_OK',
+      entidad: 'Usuario',
+      entidadId: usuarioActivo.id,
+      detalle: `Sesión iniciada (${rolApp}).`,
+    });
 
     const response = NextResponse.json({
       ok: true,
-      usuario,
+      usuario: {
+        id: usuarioActivo.id,
+        nombre: usuarioActivo.nombre,
+        rol: rolApp,
+        clinicasPermitidas: usuarioActivo.clinicasPermitidas,
+        seccionesPermitidas: usuarioActivo.seccionesPermitidas,
+      },
     });
 
-    const cookieOpts = {
-      httpOnly: true,
-      sameSite: 'lax' as const,
-      secure: process.env.NODE_ENV === 'production',
-      path: '/',
-      maxAge: 60 * 60 * 24 * 7,
-    };
-
-    response.cookies.set('clinica_session', token, cookieOpts);
-    response.cookies.set('murillo_session', token, cookieOpts);
+    response.cookies.set(
+      NOMBRE_COOKIE_SESION,
+      token,
+      opcionesCookieSesion(maxAgeSegundos)
+    );
 
     return response;
   } catch (error) {
+    if (error instanceof Error && error.message.includes('SESSION_SECRET')) {
+      console.error('Configuración incompleta en login:', error.message);
+      return NextResponse.json(
+        { ok: false, error: 'El servidor no tiene SESSION_SECRET configurado.' },
+        { status: 500 }
+      );
+    }
     console.error('Error en login:', error);
     return NextResponse.json(
       { ok: false, error: 'Error interno al iniciar sesión.' },

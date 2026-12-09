@@ -1,43 +1,148 @@
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 
-const SECRETO_DEFECTO = 'secreto-desarrollo-cambiar-en-produccion';
+/**
+ * Firma y verificación de sesiones — MÓDULO ÚNICO.
+ * Antes existían sesion.ts y firmaSesion.ts con dos secrets fallback distintos
+ * y cookies incoherentes ('murillo_sesion' vs 'murillo_session'); ahora todo el
+ * servidor usa este módulo y una única cookie: NOMBRE_COOKIE_SESION.
+ */
 
-function obtenerSecreto(): string {
-  return process.env.SESSION_SECRET || SECRETO_DEFECTO;
+export const NOMBRE_COOKIE_SESION = 'clinica_session';
+
+export type RolApp = 'GESTOR' | 'PROFESIONAL';
+
+export type SeccionApp =
+  | 'agenda'
+  | 'pacientes'
+  | 'presupuestos'
+  | 'operativa'
+  | 'clinicas';
+
+export const TODAS_LAS_SECCIONES: SeccionApp[] = [
+  'agenda',
+  'pacientes',
+  'presupuestos',
+  'operativa',
+  'clinicas',
+];
+
+export interface SesionServidor {
+  usuarioId: string;
+  nombre: string;
+  rol: RolApp;
+  clinicasPermitidas: string[]; // [] en GESTOR = todas
+  seccionesPermitidas: SeccionApp[];
+  exp: number; // epoch ms — SIEMPRE se comprueba
 }
 
-function firmarTexto(texto: string): string {
-  return crypto
-    .createHmac('sha256', obtenerSecreto())
-    .update(texto)
-    .digest('base64url');
+const DURACION_SESION_MS = 1000 * 60 * 60 * 24 * 7; // 7 días
+
+function obtenerSecretoFirma(): string {
+  const secreto = process.env.SESSION_SECRET?.trim();
+  if (secreto) return secreto;
+
+  if (process.env.NODE_ENV === 'production') {
+    // En producción NO se admite ningún secret por defecto: sin SESSION_SECRET
+    // la app no puede emitir ni verificar tokens (evita tokens forjados).
+    throw new Error(
+      'SESSION_SECRET no está configurado. Genera uno con: openssl rand -base64 32'
+    );
+  }
+
+  console.warn(
+    '[sesion] Usando secret de desarrollo porque SESSION_SECRET no está definido. NO usar en producción.'
+  );
+  return 'secret-desarrollo-solo-entorno-local';
 }
 
-export function crearTokenFirmado<T extends object>(payload: T): string {
-  const datosBase64 = Buffer.from(JSON.stringify(payload), 'utf8').toString(
+export function crearTokenSesion(
+  payload: Omit<SesionServidor, 'exp'>
+): { token: string; maxAgeSegundos: number } {
+  const secreto = obtenerSecretoFirma();
+  const payloadCompleto: SesionServidor = {
+    ...payload,
+    exp: Date.now() + DURACION_SESION_MS,
+  };
+
+  const dataB64 = Buffer.from(JSON.stringify(payloadCompleto), 'utf8').toString(
     'base64url'
   );
-  const firma = firmarTexto(datosBase64);
-  return `${datosBase64}.${firma}`;
+  const firma = crypto
+    .createHmac('sha256', secreto)
+    .update(dataB64)
+    .digest('base64url');
+
+  return {
+    token: `${dataB64}.${firma}`,
+    maxAgeSegundos: Math.floor(DURACION_SESION_MS / 1000),
+  };
 }
 
-export function verificarTokenFirmado<T>(token: string): T | null {
-  if (!token || !token.includes('.')) return null;
-
-  const [datosBase64, firmaRecibida] = token.split('.');
-  if (!datosBase64 || !firmaRecibida) return null;
-
-  const firmaEsperada = firmarTexto(datosBase64);
-  const bufRecibida = Buffer.from(firmaRecibida, 'utf8');
-  const bufEsperada = Buffer.from(firmaEsperada, 'utf8');
-
-  if (bufRecibida.length !== bufEsperada.length) return null;
-  if (!crypto.timingSafeEqual(bufRecibida, bufEsperada)) return null;
-
+export function verificarTokenSesion(token: string): SesionServidor | null {
   try {
-    const json = Buffer.from(datosBase64, 'base64url').toString('utf8');
-    return JSON.parse(json) as T;
+    const secreto = obtenerSecretoFirma();
+    const partes = token.split('.');
+    if (partes.length !== 2 || !partes[0] || !partes[1]) return null;
+
+    const [dataB64, firmaRecibida] = partes;
+    const firmaEsperada = crypto
+      .createHmac('sha256', secreto)
+      .update(dataB64)
+      .digest('base64url');
+
+    const bufRecibida = Buffer.from(firmaRecibida, 'utf8');
+    const bufEsperada = Buffer.from(firmaEsperada, 'utf8');
+    if (
+      bufRecibida.length !== bufEsperada.length ||
+      !crypto.timingSafeEqual(bufRecibida, bufEsperada)
+    ) {
+      return null;
+    }
+
+    const parsed = JSON.parse(
+      Buffer.from(dataB64, 'base64url').toString('utf8')
+    ) as Partial<SesionServidor>;
+
+    if (!parsed.usuarioId || !parsed.rol) return null;
+    if (typeof parsed.exp !== 'number' || Date.now() >= parsed.exp) return null;
+
+    const rol: RolApp = parsed.rol === 'GESTOR' ? 'GESTOR' : 'PROFESIONAL';
+    const seccionesPermitidas: SeccionApp[] =
+      rol === 'GESTOR'
+        ? TODAS_LAS_SECCIONES
+        : Array.isArray(parsed.seccionesPermitidas)
+          ? parsed.seccionesPermitidas.filter((s): s is SeccionApp =>
+              TODAS_LAS_SECCIONES.includes(s as SeccionApp)
+            )
+          : [];
+
+    return {
+      usuarioId: String(parsed.usuarioId),
+      nombre: String(parsed.nombre || parsed.usuarioId),
+      rol,
+      clinicasPermitidas: Array.isArray(parsed.clinicasPermitidas)
+        ? parsed.clinicasPermitidas.map(String)
+        : [],
+      seccionesPermitidas,
+      exp: parsed.exp,
+    };
   } catch {
     return null;
   }
+}
+
+export function opcionesCookieSesion(maxAgeSegundos: number) {
+  // En producción la cookie viaja solo por HTTPS. Excepción documentada:
+  // COOKIE_HTTP_LOCAL=1 permite el arranque en intranet/pruebas sin TLS
+  // (la app siempre debería servirse con HTTPS por ser datos clínicos RGPD).
+  const cookieSegura =
+    process.env.NODE_ENV === 'production' && process.env.COOKIE_HTTP_LOCAL !== '1';
+
+  return {
+    httpOnly: true,
+    sameSite: 'lax' as const,
+    secure: cookieSegura,
+    path: '/',
+    maxAge: maxAgeSegundos,
+  };
 }

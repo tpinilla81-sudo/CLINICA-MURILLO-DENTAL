@@ -1,70 +1,32 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import {
-  CLINICAS_INICIALES,
-  ClinicaItem,
-  STORAGE_CLINICA_ACTIVA_KEY,
-  STORAGE_CLINICAS_KEY,
-} from '@/lib/datosClinica';
+import { ClinicaResumen, useClinicaActiva } from '@/hooks/useClinicaActiva';
 
-const CLINICAS_BASE: ClinicaItem[] =
-  Array.isArray(CLINICAS_INICIALES) && CLINICAS_INICIALES.length > 0
-    ? CLINICAS_INICIALES
-    : [
-        {
-          id: 'clinica-1',
-          codigo: 'CLN1',
-          nombre: 'Clínica Principal',
-          ciudad: 'Madrid',
-          direccion: '',
-          telefono: '',
-          activa: true,
-          horaInicio: 9,
-          horaFin: 20,
-          profesionales: [],
-          despachos: [],
-        },
-      ];
+/**
+ * Gestión de clínicas del panel del gestor. Interfaz idéntica; el CRUD ahora
+ * es persistente en PostgreSQL (/api/clinicas) en lugar de localStorage.
+ */
 
-function obtenerClinicasGuardadas(): ClinicaItem[] {
-  if (typeof window === 'undefined') return CLINICAS_BASE;
-  try {
-    const raw = localStorage.getItem(STORAGE_CLINICAS_KEY);
-    if (raw === null) return CLINICAS_BASE;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : CLINICAS_BASE;
-  } catch {
-    return CLINICAS_BASE;
-  }
-}
+const inputStyle: React.CSSProperties = {
+  padding: '8px 10px',
+  borderRadius: '8px',
+  border: '1px solid #cbd5e1',
+};
 
-function guardarClinicasEnStorage(lista: ClinicaItem[]): void {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem(STORAGE_CLINICAS_KEY, JSON.stringify(lista));
-    window.dispatchEvent(new Event('murillo-clinica-changed'));
-  } catch {}
-}
+type ClinicaAPI = ClinicaResumen;
 
-function obtenerClinicaActivaGuardada(lista: ClinicaItem[]): string {
-  if (typeof window === 'undefined') return lista[0]?.id || '';
-  try {
-    const saved =
-      localStorage.getItem(STORAGE_CLINICA_ACTIVA_KEY) ||
-      localStorage.getItem('murillo_clinica_activa');
-    if (saved && lista.some((c) => c.id === saved)) return saved;
-  } catch {}
-  return lista[0]?.id || '';
+async function api<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: init?.body ? { 'Content-Type': 'application/json' } : undefined,
+    cache: 'no-store',
+  });
+  return (await res.json()) as T;
 }
 
 export function SeccionClinicasGestor() {
-  const [clinicas, setClinicas] = useState<ClinicaItem[]>(() =>
-    obtenerClinicasGuardadas()
-  );
-  const [clinicaActivaId, setClinicaActivaId] = useState<string>(() =>
-    obtenerClinicaActivaGuardada(obtenerClinicasGuardadas())
-  );
+  const { clinicas, clinicaActivaId, seleccionarClinica, recargar } = useClinicaActiva();
 
   // Alta nueva clínica
   const [nombre, setNombre] = useState('');
@@ -88,32 +50,14 @@ export function SeccionClinicasGestor() {
   const [mensaje, setMensaje] = useState<string | null>(null);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const sincronizar = () => {
-      const lista = obtenerClinicasGuardadas();
-      setClinicas(lista);
-      setClinicaActivaId(obtenerClinicaActivaGuardada(lista));
-    };
-    window.addEventListener('storage', sincronizar);
-    window.addEventListener('murillo-clinica-changed', sincronizar);
-    return () => {
-      window.removeEventListener('storage', sincronizar);
-      window.removeEventListener('murillo-clinica-changed', sincronizar);
-    };
-  }, []);
+    if (typeof window !== 'undefined') {
+      const onCambio = () => void recargar();
+      window.addEventListener('murillo-clinica-changed', onCambio);
+      return () => window.removeEventListener('murillo-clinica-changed', onCambio);
+    }
+  }, [recargar]);
 
-  function marcarActiva(id: string) {
-    setClinicaActivaId(id);
-    try {
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(STORAGE_CLINICA_ACTIVA_KEY, id);
-        localStorage.setItem('murillo_clinica_activa', id);
-        window.dispatchEvent(new Event('murillo-clinica-changed'));
-      }
-    } catch {}
-  }
-
-  function handleAltaClinica(e: React.FormEvent) {
+  async function handleAltaClinica(e: React.FormEvent) {
     e.preventDefault();
     setMensaje(null);
     if (!nombre.trim()) {
@@ -121,39 +65,29 @@ export function SeccionClinicasGestor() {
       return;
     }
 
-    const id = `clinica-${Date.now()}`;
-    const codigoGenerado =
-      codigo.trim().toUpperCase() ||
-      nombre
-        .trim()
-        .split(/\s+/)
-        .map((p) => p[0])
-        .join('')
-        .toUpperCase()
-        .slice(0, 4) ||
-      'CLN';
-
     const hIni = Math.max(6, Math.min(22, Number(horaInicio) || 9));
     const hFin = Math.max(hIni + 1, Math.min(23, Number(horaFin) || 20));
 
-    const nuevaClinica: ClinicaItem = {
-      id,
-      codigo: codigoGenerado,
-      nombre: nombre.trim(),
-      ciudad: ciudad.trim() || '',
-      direccion: direccion.trim() || '',
-      telefono: telefono.trim() || '',
-      activa: true,
-      horaInicio: hIni,
-      horaFin: hFin,
-      profesionales: [],
-      despachos: [{ id: `gab-${Date.now()}`, nombre: 'Gabinete 1' }],
-    };
+    const data = await api<{ ok: boolean; error?: string; clinica?: { id: string } }>(
+      '/api/clinicas',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          nombre: nombre.trim(),
+          codigo: codigo.trim().toUpperCase(),
+          ciudad: ciudad.trim(),
+          direccion: direccion.trim(),
+          telefono: telefono.trim(),
+          horaInicio: hIni,
+          horaFin: hFin,
+        }),
+      }
+    );
 
-    const actualizada = [...clinicas, nuevaClinica];
-    setClinicas(actualizada);
-    guardarClinicasEnStorage(actualizada);
-    marcarActiva(id);
+    if (!data.ok) {
+      setMensaje(data.error || 'No se pudo dar de alta la clínica.');
+      return;
+    }
 
     setNombre('');
     setCodigo('');
@@ -162,10 +96,12 @@ export function SeccionClinicasGestor() {
     setTelefono('');
     setHoraInicio(9);
     setHoraFin(20);
-    setMensaje(`Clínica "${nuevaClinica.nombre}" dada de alta.`);
+    setMensaje(`Clínica «${nombre.trim()}» dada de alta con su Gabinete 1.`);
+    await recargar();
+    if (data.clinica?.id) seleccionarClinica(data.clinica.id);
   }
 
-  function iniciarEdicion(cli: ClinicaItem) {
+  function iniciarEdicion(cli: ClinicaAPI) {
     setEditandoId(cli.id);
     setEditNombre(cli.nombre || '');
     setEditCodigo(cli.codigo || '');
@@ -181,7 +117,7 @@ export function SeccionClinicasGestor() {
     setEditandoId(null);
   }
 
-  function guardarEdicion(id: string) {
+  async function guardarEdicion(id: string) {
     if (!editNombre.trim()) {
       setMensaje('El nombre de la clínica no puede estar vacío.');
       return;
@@ -189,47 +125,56 @@ export function SeccionClinicasGestor() {
     const hIni = Math.max(6, Math.min(22, Number(editHoraInicio) || 9));
     const hFin = Math.max(hIni + 1, Math.min(23, Number(editHoraFin) || 20));
 
-    const actualizada = clinicas.map((c) =>
-      c.id === id
-        ? {
-            ...c,
-            nombre: editNombre.trim(),
-            codigo: editCodigo.trim().toUpperCase() || c.codigo,
-            ciudad: editCiudad.trim(),
-            direccion: editDireccion.trim(),
-            telefono: editTelefono.trim(),
-            horaInicio: hIni,
-            horaFin: hFin,
-          }
-        : c
-    );
-    setClinicas(actualizada);
-    guardarClinicasEnStorage(actualizada);
-    setEditandoId(null);
-    setMensaje('Cambios de la clínica guardados.');
-  }
+    const data = await api<{ ok: boolean; error?: string }>('/api/clinicas', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        id,
+        nombre: editNombre.trim(),
+        codigo: editCodigo.trim().toUpperCase(),
+        ciudad: editCiudad.trim(),
+        direccion: editDireccion.trim(),
+        telefono: editTelefono.trim(),
+        horaInicio: hIni,
+        horaFin: hFin,
+      }),
+    });
 
-  function handleToggleEstado(id: string) {
-    const actualizada = clinicas.map((c) =>
-      c.id === id ? { ...c, activa: c.activa === false ? true : false } : c
-    );
-    setClinicas(actualizada);
-    guardarClinicasEnStorage(actualizada);
-  }
-
-  function handleEliminarClinica(id: string) {
-    if (clinicas.length <= 1) {
-      setMensaje('Debe mantenerse al menos una clínica dada de alta.');
+    if (!data.ok) {
+      setMensaje(data.error || 'No se pudieron guardar los cambios.');
       return;
     }
-    const restante = clinicas.filter((c) => c.id !== id);
-    setClinicas(restante);
-    guardarClinicasEnStorage(restante);
-    if (editandoId === id) setEditandoId(null);
-    if (clinicaActivaId === id && restante[0]) {
-      marcarActiva(restante[0].id);
-    }
+    setEditandoId(null);
+    setMensaje('Cambios de la clínica guardados.');
+    await recargar();
   }
+
+  async function handleToggleEstado(id: string, activa: boolean) {
+    const data = await api<{ ok: boolean; error?: string }>('/api/clinicas', {
+      method: 'PATCH',
+      body: JSON.stringify({ id, activa: !activa }),
+    });
+    if (!data.ok) {
+      setMensaje(data.error || 'No se pudo cambiar el estado de la clínica.');
+      return;
+    }
+    await recargar();
+  }
+
+  async function handleEliminarClinica(id: string) {
+    setMensaje(null);
+    const data = await api<{ ok: boolean; error?: string }>(
+      `/api/clinicas?id=${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    );
+    if (!data.ok) {
+      setMensaje(data.error || 'No se pudo eliminar la clínica.');
+      return;
+    }
+    if (editandoId === id) setEditandoId(null);
+    await recargar();
+  }
+
+  const listaVisible: ClinicaAPI[] = clinicas as ClinicaAPI[];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '16px', width: '100%' }}>
@@ -284,31 +229,31 @@ export function SeccionClinicasGestor() {
             placeholder="Nombre de clínica *"
             value={nombre}
             onChange={(e) => setNombre(e.target.value)}
-            style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+            style={inputStyle}
           />
           <input
             placeholder="Código (ej. ZGZ)"
             value={codigo}
             onChange={(e) => setCodigo(e.target.value)}
-            style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+            style={inputStyle}
           />
           <input
             placeholder="Ciudad"
             value={ciudad}
             onChange={(e) => setCiudad(e.target.value)}
-            style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+            style={inputStyle}
           />
           <input
             placeholder="Dirección"
             value={direccion}
             onChange={(e) => setDireccion(e.target.value)}
-            style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+            style={inputStyle}
           />
           <input
             placeholder="Teléfono"
             value={telefono}
             onChange={(e) => setTelefono(e.target.value)}
-            style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+            style={inputStyle}
           />
           <input
             type="number"
@@ -317,7 +262,7 @@ export function SeccionClinicasGestor() {
             placeholder="Hora inicio"
             value={horaInicio}
             onChange={(e) => setHoraInicio(Number(e.target.value))}
-            style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+            style={inputStyle}
           />
           <input
             type="number"
@@ -326,7 +271,7 @@ export function SeccionClinicasGestor() {
             placeholder="Hora fin"
             value={horaFin}
             onChange={(e) => setHoraFin(Number(e.target.value))}
-            style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+            style={inputStyle}
           />
           <button
             type="submit"
@@ -357,7 +302,7 @@ export function SeccionClinicasGestor() {
         }}
       >
         <h3 style={{ margin: 0, fontSize: '16px', color: '#0f172a' }}>
-          Clínicas dadas de alta ({clinicas.length})
+          Clínicas dadas de alta ({listaVisible.length})
         </h3>
 
         <div
@@ -367,7 +312,7 @@ export function SeccionClinicasGestor() {
             gap: '12px',
           }}
         >
-          {clinicas.map((cli) => {
+          {listaVisible.map((cli) => {
             const esActiva = cli.id === clinicaActivaId;
             const habilitada = cli.activa !== false;
             const estaEditando = editandoId === cli.id;
@@ -430,10 +375,10 @@ export function SeccionClinicasGestor() {
                       ✎
                     </button>
 
-                    {clinicas.length > 1 && (
+                    {listaVisible.length > 1 && (
                       <button
                         type="button"
-                        onClick={() => handleEliminarClinica(cli.id)}
+                        onClick={() => void handleEliminarClinica(cli.id)}
                         title="Eliminar clínica"
                         aria-label={`Eliminar ${cli.nombre}`}
                         style={{
@@ -508,7 +453,7 @@ export function SeccionClinicasGestor() {
                     <div style={{ display: 'flex', gap: '6px', marginTop: '2px' }}>
                       <button
                         type="button"
-                        onClick={() => guardarEdicion(cli.id)}
+                        onClick={() => void guardarEdicion(cli.id)}
                         style={{
                           padding: '5px 10px',
                           borderRadius: '6px',
@@ -552,10 +497,14 @@ export function SeccionClinicasGestor() {
                       Horario: {cli.horaInicio ?? 9}:00 – {cli.horaFin ?? 20}:00
                     </div>
 
+                    <div style={{ fontSize: '11px', color: '#64748b' }}>
+                      Profesionales: {cli.profesionales.length} · Gabinetes: {cli.despachos.length}
+                    </div>
+
                     <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '2px' }}>
                       <button
                         type="button"
-                        onClick={() => marcarActiva(cli.id)}
+                        onClick={() => seleccionarClinica(cli.id)}
                         style={{
                           padding: '5px 10px',
                           borderRadius: '6px',
@@ -572,7 +521,7 @@ export function SeccionClinicasGestor() {
 
                       <button
                         type="button"
-                        onClick={() => handleToggleEstado(cli.id)}
+                        onClick={() => void handleToggleEstado(cli.id, habilitada)}
                         style={{
                           padding: '5px 10px',
                           borderRadius: '6px',

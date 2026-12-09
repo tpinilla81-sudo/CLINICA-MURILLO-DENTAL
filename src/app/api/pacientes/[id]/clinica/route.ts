@@ -1,349 +1,484 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { EstadoCita, TipoTetoque } from '@prisma/client';
+import { prisma } from '@/lib/prisma';
 import { autorizarPeticionApi } from '@/lib/autorizacionApi';
+import { registrarEventoAuditoria } from '@/lib/auditoria';
+
+/**
+ * Ficha clínica del paciente (Pilar 02): odontograma, notas clínicas y
+ * Revisiones Tetoque. La versión anterior tenía las funciones de BD como
+ * stubs que devolvían null / fingían éxito; ahora todo se persiste en
+ * PostgreSQL y se registra en auditoría.
+ */
 
 export type TipoAccionClinica = 'ODONTOGRAMA' | 'TETOQUE' | 'NOTA_CLINICA';
 
-export interface HallazgoOdontoRegistro {
-  id: string;
-  piezaDental: number;
-  caraDental: string;
-  estadoHallazgo: string;
-  notas?: string | null;
-  registradoAt: string;
+const TIPO_TETOQUE_A_UI: Record<TipoTetoque, string> = {
+  AJUSTE_OCLUSION: 'toque_oclusal',
+  SENSIBILIDAD_POST: 'sensibilidad',
+  MOLESTIA_LEVE: 'molestia_revision',
+  CONTROL_PROTESIS: 'control_protesis',
+  REVISION_CIRUGIA: 'revision_cirugia',
+  SIN_MOLESTIAS: 'sin_molestias',
+};
+
+const TIPO_UI_A_TETOQUE: Record<string, TipoTetoque> = {
+  toque_oclusal: 'AJUSTE_OCLUSION',
+  sensibilidad: 'SENSIBILIDAD_POST',
+  molestia_revision: 'MOLESTIA_LEVE',
+  control_protesis: 'CONTROL_PROTESIS',
+  revision_cirugia: 'REVISION_CIRUGIA',
+  sin_molestias: 'SIN_MOLESTIAS',
+};
+
+interface RegistroPiezaGrafico {
+  estadoGeneral: string;
+  caras: Record<string, string>;
 }
 
-export interface NotaClinicaRegistro {
-  id: string;
-  titulo: string;
-  evolucion: string;
-  fechaRegistro: string;
-  autorId?: string | null;
+function recortar(valor: unknown, max = 2000): string {
+  return typeof valor === 'string' ? valor.trim().slice(0, max) : '';
 }
 
-export interface TetoqueRegistro {
-  id: string;
-  tipo: string;
-  piezaDental?: number | null;
-  descripcionSintoma: string;
-  ajusteRealizado?: string | null;
-  resuelto: boolean;
-  fechaCitaControl?: string | null;
-  requiereSeguimientoWa?: boolean;
-  fechaRegistro: string;
-}
+/** Reconstruye {piezas, graficos} (contrato del OdontogramaFDI) desde el histórico append-only. */
+function derivarOdontograma(
+  registros: {
+    piezaDental: number;
+    caraDental: string;
+    estadoHallazgo: string;
+    registradoAt: Date;
+  }[]
+): { piezas: Record<string, string>; graficos: Record<string, RegistroPiezaGrafico> } {
+  const piezas: Record<string, string> = {};
+  const graficos: Record<string, RegistroPiezaGrafico> = {};
 
-export interface FichaPacienteDb {
-  id: string;
-  clinicaId: string;
-  legacyId?: string | null;
-  numHistoria?: string | null;
-  nombre: string;
-  apellidos: string;
-  dniNie?: string | null;
-  telefonoMovil: string;
-  alergias?: string | null;
-  antecedentesMed?: string | null;
-  historialLegado?: string | null;
-  registrosOdonto: HallazgoOdontoRegistro[];
-  notasClinicas: NotaClinicaRegistro[];
-  revisionesTetoque: TetoqueRegistro[];
-}
-
-export type DatosAccionClinicaNormalizados =
-  | {
-      tipoAccion: 'ODONTOGRAMA';
-      piezaDental: number;
-      caraDental: string;
-      estadoHallazgo: string;
-      notas: string | null;
+  // Los registros llegan ordenados asc: el último manda.
+  for (const r of registros) {
+    const pieza = String(r.piezaDental);
+    if (r.caraDental === 'PIEZA_COMPLETA') {
+      piezas[pieza] = r.estadoHallazgo === 'sano' ? 'sano' : r.estadoHallazgo;
+    } else {
+      const actual = graficos[pieza] || { estadoGeneral: piezas[pieza] || 'sano', caras: {} };
+      const caras = { ...actual.caras };
+      if (r.estadoHallazgo === 'sano') {
+        delete caras[r.caraDental];
+      } else {
+        caras[r.caraDental] = r.estadoHallazgo;
+      }
+      graficos[pieza] = { estadoGeneral: actual.estadoGeneral, caras };
     }
-  | {
-      tipoAccion: 'TETOQUE';
-      tipo: string;
-      piezaDental: number | null;
-      descripcionSintoma: string;
-      ajusteRealizado: string | null;
-      fechaCitaControl: string | null;
-      requiereSeguimientoWa: boolean;
-    }
-  | {
-      tipoAccion: 'NOTA_CLINICA';
-      titulo: string;
-      evolucion: string;
-    };
+  }
 
-async function consultarFichaPacienteEnDb(
-  pacienteId: string
-): Promise<FichaPacienteDb | null> {
-  void pacienteId;
-  return null;
+  for (const [pieza, grafico] of Object.entries(graficos)) {
+    const caras = Object.values(grafico.caras);
+    if (caras.length > 0) {
+      graficos[pieza] = {
+        ...grafico,
+        estadoGeneral: caras.includes('caries') ? 'caries' : 'obturacion',
+      };
+      piezas[pieza] = graficos[pieza].estadoGeneral;
+    } else if (piezas[pieza] === 'caries' || piezas[pieza] === 'obturacion') {
+      // Sin caras marcadas, caries/obturación a nivel de cara desaparecen.
+      const base = 'sano';
+      graficos[pieza] = { estadoGeneral: base, caras: {} };
+      piezas[pieza] = base;
+    }
+  }
+
+  for (const pieza of Object.keys(piezas)) {
+    if (!graficos[pieza]) {
+      graficos[pieza] = { estadoGeneral: piezas[pieza], caras: {} };
+    }
+  }
+
+  return { piezas, graficos };
 }
 
-async function persistirAccionClinicaEnDb(params: {
-  pacienteId: string;
-  clinicaId: string;
-  autorId: string;
-  accion: DatosAccionClinicaNormalizados;
-}): Promise<{ ok: boolean; registroId?: string; error?: string }> {
-  void params;
+async function cargarFicha(pacienteId: string) {
+  const paciente = await prisma.paciente.findUnique({
+    where: { id: pacienteId },
+    include: {
+      consentimientos: { select: { firmado: true } },
+      registrosOdonto: {
+        orderBy: { registradoAt: 'asc' },
+        select: { piezaDental: true, caraDental: true, estadoHallazgo: true, registradoAt: true },
+      },
+      notasClinicas: {
+        orderBy: { fechaRegistro: 'desc' },
+        include: { autor: { select: { nombre: true, apellidos: true } } },
+      },
+      revisionesTetoque: {
+        orderBy: { fechaRegistro: 'desc' },
+        include: { citaControl: { select: { fechaHoraInicio: true } } },
+      },
+    },
+  });
+
+  if (!paciente) return null;
+
+  const odontograma = derivarOdontograma(paciente.registrosOdonto);
+
   return {
-    ok: true,
-    registroId: `reg-${Date.now()}`,
+    id: paciente.id,
+    clinicaId: paciente.clinicaId,
+    numHistoria: paciente.numHistoria,
+    nombre: paciente.nombre,
+    apellidos: paciente.apellidos,
+    dniNie: paciente.dniNie,
+    telefonoMovil: paciente.telefonoMovil,
+    email: paciente.email,
+    alergias: paciente.alergias,
+    antecedentesMed: paciente.antecedentesMed,
+    medicacion: paciente.medicacion,
+    aceptaWhatsapp: paciente.aceptaWhatsapp,
+    consentimientoFirmado: paciente.consentimientos.some((c) => c.firmado),
+    odontograma,
+    notasClinicas: paciente.notasClinicas.map((n) => ({
+      id: n.id,
+      fecha: n.fechaRegistro.toISOString().slice(0, 10),
+      profesional: n.autor ? `${n.autor.nombre} ${n.autor.apellidos}`.trim() : 'Profesional',
+      motivo: n.titulo,
+      evolucion: n.evolucion,
+    })),
+    revisionesTetoque: paciente.revisionesTetoque.map((t) => ({
+      id: t.id,
+      fechaRegistro: t.fechaRegistro.toISOString().slice(0, 10),
+      piezaRef: t.piezaDental !== null ? String(t.piezaDental) : undefined,
+      tratamientoRef: t.ajusteRealizado || 'Revisión',
+      oclusionSensibilidad: TIPO_TETOQUE_A_UI[t.tipo] || 'toque_oclusal',
+      observaciones: t.descripcionSintoma,
+      revisionProgramadaFecha: t.citaControl
+        ? t.citaControl.fechaHoraInicio.toISOString().slice(0, 10)
+        : undefined,
+      recordatorioWhatsappProgramado: t.requiereSeguimientoWa,
+      resuelto: t.resuelto,
+    })),
   };
 }
 
+/** Comprueba que un profesional tenga acceso a la clínica del paciente. */
 function tieneAccesoAClinica(
   rol: 'GESTOR' | 'PROFESIONAL',
   clinicasPermitidas: string[],
-  clinicaPaciente: string
+  clinicaPaciente: string | null
 ): boolean {
-  if (!clinicaPaciente) return false;
   if (rol === 'GESTOR') return true;
+  if (!clinicaPaciente) return false;
   return clinicasPermitidas.includes(clinicaPaciente);
-}
-
-function validarYNormalizarAccion(
-  body: Record<string, unknown>
-):
-  | { ok: true; accion: DatosAccionClinicaNormalizados }
-  | { ok: false; error: string } {
-  const tipoAccion = String(body.tipoAccion || '').trim();
-
-  if (tipoAccion === 'ODONTOGRAMA') {
-    const piezaDental = Number(body.piezaDental);
-    const caraDental = String(body.caraDental || '').trim();
-    const estadoHallazgo = String(body.estadoHallazgo || '').trim();
-    const notasRaw = typeof body.notas === 'string' ? body.notas.trim() : '';
-
-    if (!Number.isInteger(piezaDental) || piezaDental <= 0) {
-      return {
-        ok: false,
-        error: 'La pieza dental debe ser un número entero válido.',
-      };
-    }
-    if (!caraDental || !estadoHallazgo) {
-      return {
-        ok: false,
-        error: 'Indica la cara dental y el estado o hallazgo.',
-      };
-    }
-
-    return {
-      ok: true,
-      accion: {
-        tipoAccion: 'ODONTOGRAMA',
-        piezaDental,
-        caraDental,
-        estadoHallazgo,
-        notas: notasRaw || null,
-      },
-    };
-  }
-
-  if (tipoAccion === 'TETOQUE') {
-    const tipo = String(body.tipo || '').trim();
-    const descripcionSintoma = String(body.descripcionSintoma || '').trim();
-    const ajusteRaw =
-      typeof body.ajusteRealizado === 'string' ? body.ajusteRealizado.trim() : '';
-    const piezaNum =
-      body.piezaDental === null ||
-      body.piezaDental === undefined ||
-      body.piezaDental === ''
-        ? null
-        : Number(body.piezaDental);
-
-    if (!tipo || !descripcionSintoma) {
-      return {
-        ok: false,
-        error: 'Indica el tipo de revisión Tetoque y el síntoma o motivo.',
-      };
-    }
-    if (piezaNum !== null && (!Number.isInteger(piezaNum) || piezaNum <= 0)) {
-      return {
-        ok: false,
-        error: 'La pieza dental de Tetoque no es válida.',
-      };
-    }
-
-    const fechaControlRaw =
-      typeof body.fechaCitaControl === 'string' && body.fechaCitaControl.trim()
-        ? body.fechaCitaControl.trim()
-        : null;
-
-    return {
-      ok: true,
-      accion: {
-        tipoAccion: 'TETOQUE',
-        tipo,
-        piezaDental: piezaNum,
-        descripcionSintoma,
-        ajusteRealizado: ajusteRaw || null,
-        fechaCitaControl: fechaControlRaw,
-        requiereSeguimientoWa: Boolean(body.requiereSeguimientoWa),
-      },
-    };
-  }
-
-  if (tipoAccion === 'NOTA_CLINICA') {
-    const titulo = String(body.titulo || '').trim();
-    const evolucion = String(body.evolucion || '').trim();
-
-    if (!titulo || !evolucion) {
-      return {
-        ok: false,
-        error: 'Indica el título y el detalle de la nota clínica.',
-      };
-    }
-
-    return {
-      ok: true,
-      accion: {
-        tipoAccion: 'NOTA_CLINICA',
-        titulo,
-        evolucion,
-      },
-    };
-  }
-
-  return { ok: false, error: 'Tipo de acción clínica no permitido.' };
 }
 
 export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const auth = await autorizarPeticionApi(req, {
-    seccionRequerida: 'pacientes',
-  });
+  const auth = await autorizarPeticionApi(req, { seccionRequerida: 'pacientes' });
+  if (!auth.ok) return auth.respuesta;
 
-  if (!auth.ok) {
-    return auth.respuesta;
-  }
+  try {
+    const { id } = await context.params;
+    const pacienteId = String(id || '').trim();
+    if (!pacienteId) {
+      return NextResponse.json(
+        { ok: false, error: 'Identificador de paciente no válido.' },
+        { status: 400 }
+      );
+    }
 
-  const { id } = await context.params;
-  const pacienteId = String(id || '').trim();
-  if (!pacienteId) {
+    const ficha = await cargarFicha(pacienteId);
+    if (!ficha) {
+      return NextResponse.json(
+        { ok: false, error: 'Paciente no encontrado.' },
+        { status: 404 }
+      );
+    }
+
+    if (!tieneAccesoAClinica(auth.sesion.rol, auth.sesion.clinicasPermitidas, ficha.clinicaId)) {
+      return NextResponse.json(
+        { ok: false, error: 'Acceso denegado: el paciente pertenece a otra clínica.' },
+        { status: 403 }
+      );
+    }
+
+    await registrarEventoAuditoria(prisma, {
+      usuarioId: auth.sesion.usuarioId,
+      accion: 'FICHA_CONSULTADA',
+      entidad: 'Paciente',
+      entidadId: pacienteId,
+      detalle: `Ficha de ${ficha.nombre} ${ficha.apellidos} consultada.`,
+    });
+
+    return NextResponse.json({
+      ok: true,
+      clinicaId: ficha.clinicaId,
+      ficha,
+    });
+  } catch (error) {
+    console.error('GET /api/pacientes/[id]/clinica error:', error);
     return NextResponse.json(
-      { ok: false, error: 'Identificador de paciente no válido.' },
-      { status: 400 }
+      { ok: false, error: 'Error al cargar la ficha del paciente.' },
+      { status: 500 }
     );
   }
-
-  const ficha = await consultarFichaPacienteEnDb(pacienteId);
-  if (!ficha) {
-    return NextResponse.json(
-      { ok: false, error: 'Paciente no encontrado.' },
-      { status: 404 }
-    );
-  }
-
-  if (
-    !tieneAccesoAClinica(
-      auth.sesion.rol,
-      auth.sesion.clinicasPermitidas,
-      ficha.clinicaId
-    )
-  ) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: 'Acceso denegado: el paciente pertenece a otra clínica.',
-      },
-      { status: 403 }
-    );
-  }
-
-  return NextResponse.json({
-    ok: true,
-    clinicaId: ficha.clinicaId,
-    ficha,
-  });
 }
 
 export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const auth = await autorizarPeticionApi(req, {
-    seccionRequerida: 'pacientes',
-  });
+  const auth = await autorizarPeticionApi(req, { seccionRequerida: 'pacientes' });
+  if (!auth.ok) return auth.respuesta;
 
-  if (!auth.ok) {
-    return auth.respuesta;
-  }
-
-  const { id } = await context.params;
-  const pacienteId = String(id || '').trim();
-  if (!pacienteId) {
-    return NextResponse.json(
-      { ok: false, error: 'Identificador de paciente no válido.' },
-      { status: 400 }
-    );
-  }
-
-  const ficha = await consultarFichaPacienteEnDb(pacienteId);
-  if (!ficha) {
-    return NextResponse.json(
-      { ok: false, error: 'Paciente no encontrado.' },
-      { status: 404 }
-    );
-  }
-
-  if (
-    !tieneAccesoAClinica(
-      auth.sesion.rol,
-      auth.sesion.clinicasPermitidas,
-      ficha.clinicaId
-    )
-  ) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: 'Acceso denegado: no puedes modificar datos de otra clínica.',
-      },
-      { status: 403 }
-    );
-  }
-
-  let body: Record<string, unknown>;
   try {
-    body = (await req.json()) as Record<string, unknown>;
-  } catch {
+    const { id } = await context.params;
+    const pacienteId = String(id || '').trim();
+    if (!pacienteId) {
+      return NextResponse.json(
+        { ok: false, error: 'Identificador de paciente no válido.' },
+        { status: 400 }
+      );
+    }
+
+    const paciente = await prisma.paciente.findUnique({
+      where: { id: pacienteId },
+      select: { id: true, clinicaId: true, nombre: true, apellidos: true },
+    });
+    if (!paciente) {
+      return NextResponse.json(
+        { ok: false, error: 'Paciente no encontrado.' },
+        { status: 404 }
+      );
+    }
+    if (!tieneAccesoAClinica(auth.sesion.rol, auth.sesion.clinicasPermitidas, paciente.clinicaId)) {
+      return NextResponse.json(
+        { ok: false, error: 'Acceso denegado: no puedes modificar datos de otra clínica.' },
+        { status: 403 }
+      );
+    }
+
+    const body = (await req.json()) as Record<string, unknown>;
+    const tipoAccion = recortar(body.tipoAccion, 40);
+
+    if (tipoAccion === 'ODONTOGRAMA') {
+      const piezaDental = Number(body.piezaDental);
+      const caraDental = recortar(body.caraDental, 20).toUpperCase();
+      const estadoHallazgo = recortar(body.estadoHallazgo, 30);
+
+      if (!Number.isInteger(piezaDental) || piezaDental <= 0) {
+        return NextResponse.json(
+          { ok: false, error: 'La pieza dental debe ser un número entero válido.' },
+          { status: 400 }
+        );
+      }
+      if (!caraDental || !estadoHallazgo) {
+        return NextResponse.json(
+          { ok: false, error: 'Indica la cara dental y el estado o hallazgo.' },
+          { status: 400 }
+        );
+      }
+
+      const registro = await prisma.registroOdontograma.create({
+        data: {
+          pacienteId,
+          piezaDental,
+          caraDental,
+          estadoHallazgo,
+          notas: recortar(body.notas) || null,
+        },
+      });
+
+      await registrarEventoAuditoria(prisma, {
+        usuarioId: auth.sesion.usuarioId,
+        accion: 'ODONTOGRAMA_REGISTRADO',
+        entidad: 'Paciente',
+        entidadId: pacienteId,
+        detalle: `Pieza ${piezaDental} (${caraDental}) → ${estadoHallazgo}.`,
+      });
+
+      return NextResponse.json({
+        ok: true,
+        clinicaId: paciente.clinicaId,
+        tipoAccion,
+        registroId: registro.id,
+      });
+    }
+
+    if (tipoAccion === 'TETOQUE') {
+      const tipoUi = recortar(body.tipo, 40);
+      const descripcionSintoma = recortar(body.descripcionSintoma);
+      const tipoTetoque = TIPO_UI_A_TETOQUE[tipoUi] ?? (Object.values(TipoTetoque).includes(tipoUi as TipoTetoque) ? (tipoUi as TipoTetoque) : null);
+
+      if (!tipoTetoque || !descripcionSintoma) {
+        return NextResponse.json(
+          { ok: false, error: 'Indica el tipo de revisión Tetoque y el síntoma o motivo.' },
+          { status: 400 }
+        );
+      }
+
+      const piezaNum =
+        body.piezaDental === null || body.piezaDental === undefined || body.piezaDental === ''
+          ? null
+          : Number(body.piezaDental);
+      if (piezaNum !== null && (!Number.isInteger(piezaNum) || piezaNum <= 0)) {
+        return NextResponse.json(
+          { ok: false, error: 'La pieza dental de Tetoque no es válida.' },
+          { status: 400 }
+        );
+      }
+
+      const fechaControlRaw = recortar(body.fechaCitaControl, 30);
+      let citaControlId: string | null = null;
+      if (fechaControlRaw) {
+        const fechaControl = new Date(`${fechaControlRaw}T10:00:00`);
+        if (!Number.isNaN(fechaControl.getTime())) {
+          const citaControl = await prisma.cita.create({
+            data: {
+              pacienteId,
+              doctorId: auth.sesion.usuarioId,
+              clinicaId: paciente.clinicaId,
+              fechaHoraInicio: fechaControl,
+              duracionMinutos: 30,
+              motivo: `Revisión Tetoque (${recortar(body.ajusteRealizado, 80) || 'control'})`,
+              estado: EstadoCita.PROGRAMADA,
+              esRevisionTetoque: true,
+            },
+            select: { id: true },
+          });
+          citaControlId = citaControl.id;
+        }
+      }
+
+      const revision = await prisma.revisionTetoque.create({
+        data: {
+          pacienteId,
+          doctorId: auth.sesion.usuarioId,
+          citaControlId,
+          tipo: tipoTetoque,
+          piezaDental: piezaNum,
+          descripcionSintoma,
+          ajusteRealizado: recortar(body.ajusteRealizado) || null,
+          requiereSeguimientoWa: body.requiereSeguimientoWa !== false,
+          resuelto: false,
+        },
+      });
+
+      await registrarEventoAuditoria(prisma, {
+        usuarioId: auth.sesion.usuarioId,
+        accion: 'TETOQUE_REGISTRADO',
+        entidad: 'Paciente',
+        entidadId: pacienteId,
+        detalle: `Control Tetoque (${tipoUi}) registrado${citaControlId ? ' con cita de revisión.' : '.'}`,
+      });
+
+      return NextResponse.json({
+        ok: true,
+        clinicaId: paciente.clinicaId,
+        tipoAccion,
+        registroId: revision.id,
+        citaControlId,
+      });
+    }
+
+    if (tipoAccion === 'NOTA_CLINICA') {
+      const titulo = recortar(body.titulo, 160);
+      const evolucion = recortar(body.evolucion);
+      if (!titulo || !evolucion) {
+        return NextResponse.json(
+          { ok: false, error: 'Indica el título y el detalle de la nota clínica.' },
+          { status: 400 }
+        );
+      }
+
+      const nota = await prisma.notaClinica.create({
+        data: {
+          pacienteId,
+          autorId: auth.sesion.usuarioId,
+          titulo,
+          evolucion,
+        },
+      });
+
+      await registrarEventoAuditoria(prisma, {
+        usuarioId: auth.sesion.usuarioId,
+        accion: 'NOTA_CLINICA',
+        entidad: 'Paciente',
+        entidadId: pacienteId,
+        detalle: `Nota clínica «${titulo}» registrada.`,
+      });
+
+      return NextResponse.json({
+        ok: true,
+        clinicaId: paciente.clinicaId,
+        tipoAccion,
+        registroId: nota.id,
+      });
+    }
+
     return NextResponse.json(
-      { ok: false, error: 'Cuerpo JSON no válido.' },
+      { ok: false, error: 'Tipo de acción clínica no permitido.' },
       { status: 400 }
     );
-  }
-
-  const validacion = validarYNormalizarAccion(body);
-  if (!validacion.ok) {
+  } catch (error) {
+    console.error('POST /api/pacientes/[id]/clinica error:', error);
     return NextResponse.json(
-      { ok: false, error: validacion.error },
-      { status: 400 }
-    );
-  }
-
-  const resultado = await persistirAccionClinicaEnDb({
-    pacienteId: ficha.id,
-    clinicaId: ficha.clinicaId,
-    autorId: auth.sesion.usuarioId,
-    accion: validacion.accion,
-  });
-
-  if (!resultado.ok) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: resultado.error || 'No se pudo guardar la actuación clínica.',
-      },
+      { ok: false, error: 'No se pudo guardar la actuación clínica.' },
       { status: 500 }
     );
   }
+}
 
-  return NextResponse.json({
-    ok: true,
-    clinicaId: ficha.clinicaId,
-    tipoAccion: validacion.accion.tipoAccion,
-    registroId: resultado.registroId ?? null,
-  });
+/** Marca una revisión Tetoque como resuelta / pendiente. */
+export async function PATCH(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  const auth = await autorizarPeticionApi(req, { seccionRequerida: 'pacientes' });
+  if (!auth.ok) return auth.respuesta;
+
+  try {
+    const { id } = await context.params;
+    const pacienteId = String(id || '').trim();
+    const body = (await req.json()) as Record<string, unknown>;
+    const tetoqueId = recortar(body.tetoqueId, 60);
+
+    if (!pacienteId || !tetoqueId) {
+      return NextResponse.json(
+        { ok: false, error: 'Faltan el paciente y la revisión Tetoque.' },
+        { status: 400 }
+      );
+    }
+
+    const revision = await prisma.revisionTetoque.findUnique({
+      where: { id: tetoqueId },
+      select: { id: true, pacienteId: true, resuelto: true },
+    });
+    if (!revision || revision.pacienteId !== pacienteId) {
+      return NextResponse.json(
+        { ok: false, error: 'La revisión Tetoque indicada no existe para ese paciente.' },
+        { status: 404 }
+      );
+    }
+
+    const nuevoResuelto = typeof body.resuelto === 'boolean' ? body.resuelto : !revision.resuelto;
+
+    await prisma.revisionTetoque.update({
+      where: { id: tetoqueId },
+      data: { resuelto: nuevoResuelto },
+    });
+
+    await registrarEventoAuditoria(prisma, {
+      usuarioId: auth.sesion.usuarioId,
+      accion: 'TETOQUE_RESUELTO',
+      entidad: 'RevisionTetoque',
+      entidadId: tetoqueId,
+      detalle: nuevoResuelto ? 'Marcada como resuelta.' : 'Vuelta a pendiente.',
+    });
+
+    return NextResponse.json({ ok: true, resuelto: nuevoResuelto });
+  } catch (error) {
+    console.error('PATCH /api/pacientes/[id]/clinica error:', error);
+    return NextResponse.json(
+      { ok: false, error: 'Error al actualizar la revisión Tetoque.' },
+      { status: 500 }
+    );
+  }
 }

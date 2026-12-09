@@ -1,15 +1,15 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import {
-  CLINICAS_INICIALES,
-  CUENTAS_INICIALES,
-  ClinicaItem,
-  CuentaAcceso,
-  SeccionIndice,
-  STORAGE_CLINICAS_KEY,
-  STORAGE_CUENTAS_KEY,
-} from '@/lib/datosClinica';
+import React, { useCallback, useEffect, useState } from 'react';
+import { useClinicaActiva } from '@/hooks/useClinicaActiva';
+
+/**
+ * Cuentas y permisos del equipo. Interfaz idéntica; ahora cada cambio se
+ * persiste en PostgreSQL (/api/usuarios) con hash scrypt y se audita.
+ * La contraseña inicial pasa a ser obligatoria porque el login la verifica.
+ */
+
+type SeccionIndice = 'agenda' | 'pacientes' | 'presupuestos' | 'operativa' | 'clinicas';
 
 const SECCIONES_DISPONIBLES: { id: SeccionIndice; titulo: string }[] = [
   { id: 'agenda', titulo: 'Agenda' },
@@ -19,120 +19,124 @@ const SECCIONES_DISPONIBLES: { id: SeccionIndice; titulo: string }[] = [
   { id: 'clinicas', titulo: 'Clínicas' },
 ];
 
-function obtenerClinicas(): ClinicaItem[] {
-  if (typeof window === 'undefined') return CLINICAS_INICIALES;
-  try {
-    const raw = localStorage.getItem(STORAGE_CLINICAS_KEY);
-    if (raw === null) return CLINICAS_INICIALES;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : CLINICAS_INICIALES;
-  } catch {
-    return CLINICAS_INICIALES;
-  }
+interface CuentaUI {
+  id: string;
+  nombre: string;
+  rol: 'GESTOR' | 'PROFESIONAL';
+  especialidadOrCargo: string;
+  activo: boolean;
+  tienePassword: boolean;
+  clinicasPermitidas: string[];
+  seccionesPermitidas: string[];
+  email: string;
 }
 
-function obtenerCuentas(): CuentaAcceso[] {
-  if (typeof window === 'undefined') return CUENTAS_INICIALES;
-  try {
-    const raw = localStorage.getItem(STORAGE_CUENTAS_KEY);
-    if (raw === null) {
-      localStorage.setItem(STORAGE_CUENTAS_KEY, JSON.stringify(CUENTAS_INICIALES));
-      return CUENTAS_INICIALES;
-    }
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : CUENTAS_INICIALES;
-  } catch {
-    return CUENTAS_INICIALES;
-  }
-}
+const inputStyle: React.CSSProperties = {
+  padding: '8px 10px',
+  borderRadius: '8px',
+  border: '1px solid #cbd5e1',
+};
 
-function guardarCuentasEnStorage(lista: CuentaAcceso[]): void {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem(STORAGE_CUENTAS_KEY, JSON.stringify(lista));
-    window.dispatchEvent(new Event('murillo-sesion-changed'));
-  } catch {}
+async function api<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: init?.body ? { 'Content-Type': 'application/json' } : undefined,
+    cache: 'no-store',
+  });
+  return (await res.json()) as T;
 }
 
 export function SeccionProfesionalesGestor() {
-  const [clinicas, setClinicas] = useState<ClinicaItem[]>(() => obtenerClinicas());
-  const [cuentas, setCuentas] = useState<CuentaAcceso[]>(() => obtenerCuentas());
+  const { clinicas } = useClinicaActiva();
+  const [cuentas, setCuentas] = useState<CuentaUI[]>([]);
 
   // Alta nuevo profesional
   const [nombre, setNombre] = useState('');
   const [especialidadOrCargo, setEspecialidadOrCargo] = useState('Odontología General');
-  const [rol, setRol] = useState<CuentaAcceso['rol']>('PROFESIONAL');
+  const [rol, setRol] = useState<'GESTOR' | 'PROFESIONAL'>('PROFESIONAL');
   const [password, setPassword] = useState('');
-  const [clinicaId, setClinicaId] = useState<string>(
-    () => obtenerClinicas()[0]?.id || 'clinica-1'
-  );
+  const [clinicaId, setClinicaId] = useState<string>('');
 
   // Edición (lápiz)
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [editNombre, setEditNombre] = useState('');
   const [editEspecialidad, setEditEspecialidad] = useState('');
-  const [editRol, setEditRol] = useState<CuentaAcceso['rol']>('PROFESIONAL');
+  const [editRol, setEditRol] = useState<'GESTOR' | 'PROFESIONAL'>('PROFESIONAL');
   const [editPassword, setEditPassword] = useState('');
 
   const [mensaje, setMensaje] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const sincronizar = () => {
-      const listaCli = obtenerClinicas();
-      setClinicas(listaCli);
-      setClinicaId((prev) =>
-        listaCli.some((c) => c.id === prev) ? prev : listaCli[0]?.id || ''
-      );
-      setCuentas(obtenerCuentas());
-    };
-    window.addEventListener('storage', sincronizar);
-    window.addEventListener('murillo-clinica-changed', sincronizar);
-    window.addEventListener('murillo-sesion-changed', sincronizar);
-    return () => {
-      window.removeEventListener('storage', sincronizar);
-      window.removeEventListener('murillo-clinica-changed', sincronizar);
-      window.removeEventListener('murillo-sesion-changed', sincronizar);
-    };
+  const cargarCuentas = useCallback(async () => {
+    const data = await api<{ ok: boolean; usuarios?: CuentaUI[] }>('/api/usuarios');
+    if (data.ok && data.usuarios) {
+      setCuentas(data.usuarios);
+    }
   }, []);
 
-  function handleAltaProfesional(e: React.FormEvent) {
+  useEffect(() => {
+    void cargarCuentas();
+  }, [cargarCuentas]);
+
+  useEffect(() => {
+    if (clinicas.length > 0) {
+      setClinicaId((prev) => (prev && clinicas.some((c) => c.id === prev) ? prev : clinicas[0].id));
+    }
+  }, [clinicas]);
+
+  async function handleAltaProfesional(e: React.FormEvent) {
     e.preventDefault();
     setMensaje(null);
     if (!nombre.trim()) {
       setMensaje('Introduce el nombre del profesional para darlo de alta.');
       return;
     }
+    if (password.trim().length < 6) {
+      setMensaje('Indica una contraseña inicial de al menos 6 caracteres.');
+      return;
+    }
 
-    const nuevaCuenta: CuentaAcceso = {
-      id: `cuenta-${Date.now()}`,
-      nombre: nombre.trim(),
-      rol,
-      especialidadOrCargo:
-        especialidadOrCargo.trim() ||
-        (rol === 'GESTOR' ? 'Gestor' : 'Profesional'),
-      password: password.trim() || undefined,
-      clinicasPermitidas: clinicaId ? [clinicaId] : clinicas.map((c) => c.id),
-      seccionesPermitidas:
-        rol === 'GESTOR'
-          ? ['agenda', 'pacientes', 'presupuestos', 'operativa', 'clinicas']
-          : ['agenda', 'pacientes'],
-    };
+    const data = await api<{ ok: boolean; error?: string; usuario?: CuentaUI }>(
+      '/api/usuarios',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          nombre: nombre.trim(),
+          especialidadOrCargo: especialidadOrCargo.trim(),
+          rol,
+          password: password.trim(),
+          clinicasPermitidas:
+            rol === 'GESTOR'
+              ? clinicas.map((c) => c.id)
+              : clinicaId
+                ? [clinicaId]
+                : [],
+          seccionesPermitidas:
+            rol === 'GESTOR'
+              ? SECCIONES_DISPONIBLES.map((s) => s.id)
+              : ['agenda', 'pacientes'],
+        }),
+      }
+    );
 
-    const actualizada = [...cuentas, nuevaCuenta];
-    setCuentas(actualizada);
-    guardarCuentasEnStorage(actualizada);
+    if (!data.ok) {
+      setMensaje(data.error || 'No se pudo dar de alta el profesional.');
+      return;
+    }
+
     setNombre('');
     setPassword('');
-    setMensaje(`Profesional "${nuevaCuenta.nombre}" dado de alta.`);
+    setMensaje(
+      `Profesional «${data.usuario?.nombre || nombre.trim()}» dado de alta. Email de acceso: ${data.usuario?.email || '—'}`
+    );
+    await cargarCuentas();
   }
 
-  function iniciarEdicion(cta: CuentaAcceso) {
+  function iniciarEdicion(cta: CuentaUI) {
     setEditandoId(cta.id);
     setEditNombre(cta.nombre || '');
     setEditEspecialidad(cta.especialidadOrCargo || '');
     setEditRol(cta.rol);
-    setEditPassword(cta.password || '');
+    setEditPassword('');
     setMensaje(null);
   }
 
@@ -140,71 +144,88 @@ export function SeccionProfesionalesGestor() {
     setEditandoId(null);
   }
 
-  function guardarEdicion(id: string) {
+  async function guardarEdicion(id: string) {
     if (!editNombre.trim()) {
       setMensaje('El nombre del profesional no puede estar vacío.');
       return;
     }
-    const actualizada = cuentas.map((cta) =>
-      cta.id === id
-        ? {
-            ...cta,
-            nombre: editNombre.trim(),
-            especialidadOrCargo:
-              editEspecialidad.trim() ||
-              (editRol === 'GESTOR' ? 'Gestor' : 'Profesional'),
-            rol: editRol,
-            password: editPassword.trim() || undefined,
-          }
-        : cta
-    );
-    setCuentas(actualizada);
-    guardarCuentasEnStorage(actualizada);
-    setEditandoId(null);
-    setMensaje('Datos del profesional actualizados.');
-  }
 
-  function handleEliminarProfesional(id: string) {
-    if (cuentas.length <= 1) {
-      setMensaje('Debe mantenerse al menos una cuenta activa.');
+    const data = await api<{ ok: boolean; error?: string }>('/api/usuarios', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        id,
+        nombre: editNombre.trim(),
+        especialidadOrCargo: editEspecialidad.trim(),
+        rol: editRol,
+        ...(editPassword.trim() ? { password: editPassword.trim() } : {}),
+      }),
+    });
+
+    if (!data.ok) {
+      setMensaje(data.error || 'No se pudieron guardar los cambios.');
       return;
     }
-    const restante = cuentas.filter((cta) => cta.id !== id);
-    setCuentas(restante);
-    guardarCuentasEnStorage(restante);
+    setEditandoId(null);
+    setMensaje('Datos del profesional actualizados.');
+    await cargarCuentas();
+  }
+
+  async function handleEliminarProfesional(id: string) {
+    setMensaje(null);
+    const data = await api<{ ok: boolean; error?: string }>(
+      `/api/usuarios?id=${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    );
+    if (!data.ok) {
+      setMensaje(data.error || 'No se pudo desactivar la cuenta.');
+      return;
+    }
     if (editandoId === id) setEditandoId(null);
+    await cargarCuentas();
   }
 
-  function toggleClinica(cuentaId: string, cliId: string) {
-    const actualizada = cuentas.map((cta) => {
-      if (cta.id !== cuentaId) return cta;
-      const actuales = Array.isArray(cta.clinicasPermitidas)
-        ? cta.clinicasPermitidas
-        : [];
-      const existe = actuales.includes(cliId);
-      const siguientes = existe
-        ? actuales.filter((item) => item !== cliId)
-        : [...actuales, cliId];
-      return { ...cta, clinicasPermitidas: siguientes };
+  async function toggleClinica(cuentaId: string, cliId: string) {
+    const cta = cuentas.find((c) => c.id === cuentaId);
+    if (!cta) return;
+    const actuales = Array.isArray(cta.clinicasPermitidas) ? cta.clinicasPermitidas : [];
+    const siguientes = actuales.includes(cliId)
+      ? actuales.filter((item) => item !== cliId)
+      : [...actuales, cliId];
+
+    setCuentas((prev) =>
+      prev.map((c) => (c.id === cuentaId ? { ...c, clinicasPermitidas: siguientes } : c))
+    );
+
+    const data = await api<{ ok: boolean; error?: string }>('/api/usuarios', {
+      method: 'PATCH',
+      body: JSON.stringify({ id: cuentaId, clinicasPermitidas: siguientes }),
     });
-    setCuentas(actualizada);
-    guardarCuentasEnStorage(actualizada);
+    if (!data.ok) {
+      setMensaje(data.error || 'No se pudo actualizar la clínica.');
+      await cargarCuentas();
+    }
   }
 
-  function toggleSeccion(cuentaId: string, sec: SeccionIndice) {
-    const actualizada = cuentas.map((cta) => {
-      if (cta.id !== cuentaId) return cta;
-      const actuales = Array.isArray(cta.seccionesPermitidas)
-        ? cta.seccionesPermitidas
-        : [];
-      const existe = actuales.includes(sec);
-      const siguientes = existe
-        ? actuales.filter((item) => item !== sec)
-        : [...actuales, sec];
-      return { ...cta, seccionesPermitidas: siguientes };
+  async function toggleSeccion(cuentaId: string, sec: SeccionIndice) {
+    const cta = cuentas.find((c) => c.id === cuentaId);
+    if (!cta) return;
+    const actuales = Array.isArray(cta.seccionesPermitidas) ? cta.seccionesPermitidas : [];
+    const siguientes = actuales.includes(sec)
+      ? actuales.filter((item) => item !== sec)
+      : [...actuales, sec];
+
+    setCuentas((prev) =>
+      prev.map((c) => (c.id === cuentaId ? { ...c, seccionesPermitidas: siguientes } : c))
+    );
+
+    const data = await api<{ ok: boolean; error?: string }>('/api/usuarios', {
+      method: 'PATCH',
+      body: JSON.stringify({ id: cuentaId, seccionesPermitidas: siguientes }),
     });
-    setCuentas(actualizada);
-    guardarCuentasEnStorage(actualizada);
+    if (!data.ok) {
+      setMensaje(data.error || 'No se pudo actualizar la sección.');
+      await cargarCuentas();
+    }
   }
 
   return (
@@ -260,18 +281,18 @@ export function SeccionProfesionalesGestor() {
             placeholder="Nombre y apellidos *"
             value={nombre}
             onChange={(e) => setNombre(e.target.value)}
-            style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+            style={inputStyle}
           />
           <input
             placeholder="Especialidad o cargo"
             value={especialidadOrCargo}
             onChange={(e) => setEspecialidadOrCargo(e.target.value)}
-            style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+            style={inputStyle}
           />
           <select
             value={rol}
-            onChange={(e) => setRol(e.target.value as CuentaAcceso['rol'])}
-            style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+            onChange={(e) => setRol(e.target.value as 'GESTOR' | 'PROFESIONAL')}
+            style={inputStyle}
           >
             <option value="PROFESIONAL">Profesional</option>
             <option value="GESTOR">Gestor</option>
@@ -279,7 +300,7 @@ export function SeccionProfesionalesGestor() {
           <select
             value={clinicaId}
             onChange={(e) => setClinicaId(e.target.value)}
-            style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+            style={inputStyle}
           >
             {clinicas.map((c) => (
               <option key={c.id} value={c.id}>
@@ -289,10 +310,10 @@ export function SeccionProfesionalesGestor() {
           </select>
           <input
             type="password"
-            placeholder="Contraseña (opcional)"
+            placeholder="Contraseña inicial *"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+            style={inputStyle}
           />
           <button
             type="submit"
@@ -334,12 +355,8 @@ export function SeccionProfesionalesGestor() {
           }}
         >
           {cuentas.map((cta) => {
-            const clis = Array.isArray(cta.clinicasPermitidas)
-              ? cta.clinicasPermitidas
-              : [];
-            const secs = Array.isArray(cta.seccionesPermitidas)
-              ? cta.seccionesPermitidas
-              : [];
+            const clis = Array.isArray(cta.clinicasPermitidas) ? cta.clinicasPermitidas : [];
+            const secs = Array.isArray(cta.seccionesPermitidas) ? cta.seccionesPermitidas : [];
             const estaEditando = editandoId === cta.id;
 
             return (
@@ -353,6 +370,7 @@ export function SeccionProfesionalesGestor() {
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '8px',
+                  opacity: cta.activo ? 1 : 0.55,
                 }}
               >
                 <div
@@ -368,6 +386,22 @@ export function SeccionProfesionalesGestor() {
                     <span style={{ fontSize: '12px', color: '#475569' }}>
                       · {cta.rol === 'GESTOR' ? 'Gestor' : cta.especialidadOrCargo}
                     </span>
+                    {!cta.activo && (
+                      <span
+                        style={{
+                          marginLeft: '6px',
+                          fontSize: '10px',
+                          fontWeight: 800,
+                          color: '#b91c1c',
+                          backgroundColor: '#fef2f2',
+                          border: '1px solid #fecaca',
+                          padding: '1px 6px',
+                          borderRadius: '999px',
+                        }}
+                      >
+                        INACTIVA
+                      </span>
+                    )}
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
@@ -390,12 +424,12 @@ export function SeccionProfesionalesGestor() {
                       ✎
                     </button>
 
-                    {cuentas.length > 1 && (
+                    {cta.activo && (
                       <button
                         type="button"
-                        onClick={() => handleEliminarProfesional(cta.id)}
-                        title="Eliminar profesional"
-                        aria-label={`Eliminar ${cta.nombre}`}
+                        onClick={() => void handleEliminarProfesional(cta.id)}
+                        title="Desactivar cuenta"
+                        aria-label={`Desactivar ${cta.nombre}`}
                         style={{
                           padding: '3px 7px',
                           borderRadius: '6px',
@@ -440,7 +474,7 @@ export function SeccionProfesionalesGestor() {
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
                       <select
                         value={editRol}
-                        onChange={(e) => setEditRol(e.target.value as CuentaAcceso['rol'])}
+                        onChange={(e) => setEditRol(e.target.value as 'GESTOR' | 'PROFESIONAL')}
                         style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
                       >
                         <option value="PROFESIONAL">Profesional</option>
@@ -450,14 +484,14 @@ export function SeccionProfesionalesGestor() {
                         type="password"
                         value={editPassword}
                         onChange={(e) => setEditPassword(e.target.value)}
-                        placeholder="Contraseña"
+                        placeholder="Nueva contraseña (opcional)"
                         style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
                       />
                     </div>
                     <div style={{ display: 'flex', gap: '6px' }}>
                       <button
                         type="button"
-                        onClick={() => guardarEdicion(cta.id)}
+                        onClick={() => void guardarEdicion(cta.id)}
                         style={{
                           padding: '5px 10px',
                           borderRadius: '6px',
@@ -491,6 +525,10 @@ export function SeccionProfesionalesGestor() {
                   </div>
                 )}
 
+                <div style={{ fontSize: '11px', color: '#64748b' }}>
+                  Acceso: {cta.email} · {cta.tienePassword ? 'contraseña asignada' : 'sin contraseña'}
+                </div>
+
                 <div style={{ fontSize: '11px', fontWeight: 700, color: '#334155' }}>
                   Clínicas:
                 </div>
@@ -501,7 +539,7 @@ export function SeccionProfesionalesGestor() {
                       <button
                         key={c.id}
                         type="button"
-                        onClick={() => toggleClinica(cta.id, c.id)}
+                        onClick={() => void toggleClinica(cta.id, c.id)}
                         style={{
                           padding: '4px 8px',
                           borderRadius: '6px',
@@ -528,7 +566,7 @@ export function SeccionProfesionalesGestor() {
                       <button
                         key={s.id}
                         type="button"
-                        onClick={() => toggleSeccion(cta.id, s.id)}
+                        onClick={() => void toggleSeccion(cta.id, s.id)}
                         style={{
                           padding: '4px 8px',
                           borderRadius: '6px',

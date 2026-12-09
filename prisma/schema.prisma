@@ -6,211 +6,497 @@ datasource db {
   provider = "postgresql"
 }
 
-enum AppointmentStatus {
-  SCHEDULED    // Programada
-  CONFIRMED    // Confirmada
-  IN_CABINET   // En gabinete
-  COMPLETED    // Realizada
-  CANCELLED    // Cancelada
-  NO_SHOW      // No asistió
+// ============================================================
+// ENUMS — idénticos a la migración inicial 20261126184410_init_clinica
+// ============================================================
+
+enum RolUsuario {
+  ADMIN
+  RECEPCION
+  ODONTOLOGO
+  AUXILIAR
+  GERENCIA
 }
 
-enum BudgetStatus {
-  DRAFT        // Borrador
-  SENT         // Entregado
-  ACCEPTED     // Aceptado
-  REJECTED     // Rechazado
+enum EstadoCita {
+  PROGRAMADA
+  CONFIRMADA_WHATSAPP
+  EN_SALA_ESPERA
+  EN_GABINETE
+  COMPLETADA
+  CANCELADA
+  NO_PRESENTADO
 }
 
-enum PaymentStatus {
-  PENDING      // Pendiente
-  PARTIAL      // Pago parcial
-  PAID         // Pagada
-  CANCELLED    // Anulada
+enum EstadoRecordatorio {
+  PENDIENTE
+  ENVIADO
+  CONFIRMADO
+  SIN_RESPUESTA
+  ERROR
 }
 
-enum PaymentMethod {
-  CASH         // Efectivo
-  CARD         // Tarjeta
-  TRANSFER     // Transferencia
-  FINANCING    // Financiación
-  INSURANCE    // Seguro / Mutua
+enum TipoTetoque {
+  AJUSTE_OCLUSION
+  SENSIBILIDAD_POST
+  MOLESTIA_LEVE
+  CONTROL_PROTESIS
+  REVISION_CIRUGIA
+  SIN_MOLESTIAS // añadido en 20261209120000_multiclinica_auth
 }
 
-model StaffMember {
-  id           String        @id @default(cuid())
-  legacyOid    String?       @unique
-  firstName    String
-  lastName     String
-  email        String?
-  phone        String?
-  role         String        @default("DOCTOR")
-  isActive     Boolean       @default(true)
-  notes        String?
-  appointments Appointment[]
-  invoices     Invoice[]
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+enum EstadoPresupuesto {
+  BORRADOR
+  PRESENTADO
+  ACEPTADO
+  EN_CURSO
+  COMPLETADO
+  RECHAZADO
 }
 
-model Patient {
-  id             String          @id @default(cuid())
-  legacyOid      Int?            @unique
-  firstName      String
-  lastName       String
-  dni            String?         @unique
-  birthDate      DateTime?
-  phone          String?
-  email          String?
-  street         String?
-  city           String?
-  postalCode     String?
-  province       String?
-  insurance      String?
-  allergies      String?
-  complaints     String?
-  notes          String?
-  appointments   Appointment[]
-  missingTeeth   MissingTooth[]
-  procedureItems ProcedureItem[]
-  budgets        Budget[]
-  invoices       Invoice[]
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
-
-  @@index([lastName, firstName])
-  @@index([phone])
+enum MedioPago {
+  EFECTIVO
+  TARJETA
+  TRANSFERENCIA
+  FINANCIACION
+  BIZUM
 }
 
-model Appointment {
-  id             String            @id @default(cuid())
-  legacyOid      Int?              @unique
-  patientId      String
-  patient        Patient           @relation(fields: [patientId], references: [id])
-  doctorId       String?
-  doctor         StaffMember?      @relation(fields: [doctorId], references: [id])
-  startAt        DateTime
-  durationMin    Int               @default(30)
-  allDay         Boolean           @default(false)
-  status         AppointmentStatus @default(SCHEDULED)
-  quickNote      String?
-  comment        String?
-  procedureItems ProcedureItem[]
-  invoices       Invoice[]
-  createdAt      DateTime          @default(now())
-  updatedAt      DateTime          @updatedAt
-
-  @@index([startAt])
-  @@index([patientId, startAt])
-  @@index([doctorId, startAt])
+enum TipoAusencia {
+  VACACIONES
+  BAJA_MEDICA
+  ASUNTO_PROPIO
+  FORMACION
 }
 
-model MissingTooth {
+enum EstadoSolicitud {
+  PENDIENTE
+  APROBADA
+  RECHAZADA
+}
+
+// ============================================================
+// PILAR 06/07 + AUTH — Usuario (tabla "Usuario" de la migración original,
+// ampliada con credenciales y permisos en 20261209120000_multiclinica_auth)
+// ============================================================
+
+model Usuario {
+  id                  String       @id @default(cuid())
+  legacyId            String?      @unique
+  nombre              String
+  apellidos           String
+  email               String       @unique
+  telefono            String?
+  rol                 RolUsuario   @default(RECEPCION)
+  activo              Boolean      @default(true)
+  comisionPorcentaje  Decimal?     @db.Decimal(5, 2)
+  passwordHash        String? // scrypt "salt:hash" — verificado en /api/auth/login
+  especialidad        String? // especialidad o cargo mostrado en la app
+  colorAgenda         String? // color distintivo en agenda
+  clinicasPermitidas  String[] // [] en GESTOR = acceso a todas las clínicas
+  seccionesPermitidas String[] // agenda | pacientes | presupuestos | operativa | clinicas
+  contratos           ContratoLaboral[]
+  horarios            HorarioTurno[]
+  fichajes            RegistroFichaje[]
+  ausencias           AusenciaPersonal[]
+  citasDoctor         Cita[]
+  notasAutor          NotaClinica[]
+  revisionesTetoque   RevisionTetoque[]
+  presupuestosCreados Presupuesto[]
+  cobrosRegistrados   Cobro[]
+  logsAuditoria       LogAuditoria[]
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  @@map("Usuario")
+}
+
+// ============================================================
+// CLÍNICA — tabla nueva (20261209120000): soporte multiclínica de la app
+// ============================================================
+
+model Clinica {
   id          String   @id @default(cuid())
-  legacyOid   Int?     @unique
-  patientId   String
-  patient     Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  toothNumber Int
-  notes       String?
+  codigo      String   @default("CLN")
+  nombre      String
+  ciudad      String   @default("")
+  direccion   String   @default("")
+  telefono    String   @default("")
+  activa      Boolean  @default(true)
+  horaInicio  Int      @default(9)
+  horaFin     Int      @default(20)
+  sillones    Sillon[]
+  pacientes   Paciente[]
+  citas       Cita[]
+  cierres     CierreEmpresa[]
+  itemsStock  ItemStock[]
+  trabajosLab TrabajoLaboratorio[]
   createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  @@unique([patientId, toothNumber])
+  @@map("Clinica")
 }
 
-model Procedure {
-  id             String          @id @default(cuid())
-  legacyOid      Int?            @unique
-  name           String
-  price          Decimal         @db.Decimal(10, 2)
-  durationMin    Int             @default(30)
-  categoryGroup  Int?
-  procedureType  Int?
-  isActive       Boolean         @default(true)
-  procedureItems ProcedureItem[]
-  budgetItems    BudgetItem[]
-  invoiceItems   InvoiceItem[]
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+// ============================================================
+// PILAR 07 — RRHH, horarios, fichaje, ausencias y cierre de empresa
+// ============================================================
+
+model ContratoLaboral {
+  id              String   @id @default(cuid())
+  usuarioId       String
+  usuario         Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  tipoContrato    String
+  horasSemanales  Decimal  @db.Decimal(5, 2)
+  fechaInicio     DateTime
+  fechaFin        DateTime?
+  activo          Boolean  @default(true)
+  observaciones   String?
+
+  @@map("ContratoLaboral")
 }
 
-model ProcedureItem {
-  id            String       @id @default(cuid())
-  legacyOid     Int?         @unique
-  patientId     String
-  patient       Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  appointmentId String?
-  appointment   Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
-  procedureId   String
-  procedure     Procedure    @relation(fields: [procedureId], references: [id])
-  toothNumber   Int?
-  notes         String?
-  createdAt     DateTime     @default(now())
+model HorarioTurno {
+  id            String  @id @default(cuid())
+  usuarioId     String
+  usuario       Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  diaSemana     Int
+  horaInicio    String
+  horaFin       String
+  sillonAsignado String?
 
-  @@index([patientId])
+  @@map("HorarioTurno")
 }
 
-model Budget {
-  id         String       @id @default(cuid())
-  legacyOid  Int?         @unique
-  patientId  String
-  patient    Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  date       DateTime     @default(now())
-  status     BudgetStatus @default(DRAFT)
-  discount   Decimal      @default(0) @db.Decimal(10, 2)
-  total      Decimal      @default(0) @db.Decimal(10, 2)
-  grandTotal Decimal      @default(0) @db.Decimal(10, 2)
-  notes      String?
-  items      BudgetItem[]
-  createdAt  DateTime     @default(now())
-  updatedAt  DateTime     @updatedAt
+model RegistroFichaje {
+  id           String    @id @default(cuid())
+  usuarioId    String
+  usuario      Usuario   @relation(fields: [usuarioId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  entradaAt    DateTime
+  salidaAt     DateTime?
+  pausaMinutos Int       @default(0)
+  notas        String?
 
-  @@index([patientId, date])
+  @@map("RegistroFichaje")
 }
 
-model BudgetItem {
+model AusenciaPersonal {
+  id          String          @id @default(cuid())
+  usuarioId   String
+  usuario     Usuario         @relation(fields: [usuarioId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  tipo        TipoAusencia
+  fechaInicio DateTime
+  fechaFin    DateTime
+  estado      EstadoSolicitud @default(PENDIENTE)
+  motivo      String?
+
+  @@index([usuarioId, fechaInicio])
+  @@map("AusenciaPersonal")
+}
+
+model CierreEmpresa {
+  id            String   @id @default(cuid())
+  titulo        String
+  fechaInicio   DateTime
+  fechaFin      DateTime
+  bloqueaAgenda Boolean  @default(true)
+  pausaWhatsapp Boolean  @default(true)
+  notas         String?
+  clinicaId     String?
+  clinica       Clinica? @relation(fields: [clinicaId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([fechaInicio, fechaFin])
+  @@map("CierreEmpresa")
+}
+
+// ============================================================
+// PILAR 01 — Agenda, sillones y recordatorios WhatsApp
+// ============================================================
+
+model Sillon {
+  id        String   @id @default(cuid())
+  nombre    String
+  activo    Boolean  @default(true)
+  tipo      String? // General, Cirugía, Estética... (despacho/gabinete)
+  clinicaId String?
+  clinica   Clinica? @relation(fields: [clinicaId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  citas     Cita[]
+
+  @@map("Sillon")
+}
+
+model Paciente {
+  id               String              @id @default(cuid())
+  legacyId         String?             @unique
+  numHistoria      String?             @unique
+  nombre           String
+  apellidos        String
+  dniNie           String?
+  telefonoMovil    String
+  aceptaWhatsapp   Boolean             @default(true)
+  email            String?
+  fechaNacimiento DateTime?
+  alergias         String?
+  antecedentesMed  String?
+  medicacion       String? // añadido en 20261209120000 (contrato de la UI Pilar 02)
+  historialLegado  String?
+  clinicaId        String?
+  clinica          Clinica?            @relation(fields: [clinicaId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  citas            Cita[]
+  registrosOdonto  RegistroOdontograma[]
+  notasClinicas    NotaClinica[]
+  consentimientos  ConsentimientoFirma[]
+  pruebas          PruebaClinica[]
+  revisionesTetoque RevisionTetoque[]
+  presupuestos     Presupuesto[]
+  cobros           Cobro[]
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  @@index([apellidos, nombre])
+  @@index([telefonoMovil])
+  @@index([clinicaId])
+  @@map("Paciente")
+}
+
+model Cita {
+  id               String         @id @default(cuid())
+  legacyId         String?        @unique
+  pacienteId       String
+  paciente         Paciente       @relation(fields: [pacienteId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  doctorId         String?
+  doctor           Usuario?       @relation(fields: [doctorId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  sillonId         String?
+  sillon           Sillon?        @relation(fields: [sillonId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  clinicaId        String?
+  clinica          Clinica?       @relation(fields: [clinicaId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  fechaHoraInicio  DateTime
+  duracionMinutos  Int            @default(30)
+  motivo           String
+  estado           EstadoCita     @default(PROGRAMADA)
+  esRevisionTetoque Boolean       @default(false)
+  notasRecepcion   String?
+  recordatoriosWa  RecordatorioWhatsApp[]
+  revisionesOrigen RevisionTetoque[] @relation("TetoqueCitaOrigen")
+  revisionesControl RevisionTetoque[] @relation("TetoqueCitaControl")
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  @@index([fechaHoraInicio])
+  @@index([clinicaId, fechaHoraInicio])
+  @@index([doctorId, fechaHoraInicio])
+  @@index([sillonId, fechaHoraInicio])
+  @@map("Cita")
+}
+
+model RecordatorioWhatsApp {
+  id             String            @id @default(cuid())
+  citaId         String
+  cita           Cita              @relation(fields: [citaId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  tipoEnvio      String
+  mensajeEnviado String
+  programadoPara DateTime
+  enviadoAt      DateTime?
+  respondidoAt   DateTime?
+  estado         EstadoRecordatorio @default(PENDIENTE)
+
+  @@index([estado, programadoPara])
+  @@map("RecordatorioWhatsApp")
+}
+
+// ============================================================
+// PILAR 02 — Historia clínica, odontograma y Tetoque
+// ============================================================
+
+model RegistroOdontograma {
+  id             String   @id @default(cuid())
+  piezaDental    Int
+  caraDental     String // V | L | M | D | O | PIEZA_COMPLETA
+  estadoHallazgo String // sano | caries | obturacion | corona | implante | endodoncia | ausente
+  notas          String?
+  registradoAt   DateTime @default(now())
+  pacienteId     String
+  paciente       Paciente @relation(fields: [pacienteId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([pacienteId, piezaDental])
+  @@map("RegistroOdontograma")
+}
+
+model NotaClinica {
+  id            String   @id @default(cuid())
+  pacienteId    String
+  paciente      Paciente @relation(fields: [pacienteId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  autorId       String?
+  autor         Usuario? @relation(fields: [autorId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  titulo        String
+  evolucion     String
+  fechaRegistro DateTime @default(now())
+
+  @@index([pacienteId, fechaRegistro])
+  @@map("NotaClinica")
+}
+
+model ConsentimientoFirma {
+  id              String    @id @default(cuid())
+  pacienteId      String
+  paciente        Paciente  @relation(fields: [pacienteId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  documentoNombre String
+  firmado         Boolean   @default(false)
+  firmadoAt       DateTime?
+  rutaArchivo     String?
+
+  @@index([pacienteId])
+  @@map("ConsentimientoFirma")
+}
+
+model PruebaClinica {
+  id          String   @id @default(cuid())
+  pacienteId  String
+  paciente    Paciente @relation(fields: [pacienteId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  tipoPrueba  String
+  descripcion String?
+  rutaArchivo String
+  fechaPrueba DateTime @default(now())
+
+  @@index([pacienteId])
+  @@map("PruebaClinica")
+}
+
+model RevisionTetoque {
+  id                 String      @id @default(cuid())
+  pacienteId         String
+  paciente           Paciente    @relation(fields: [pacienteId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  doctorId           String?
+  doctor             Usuario?    @relation(fields: [doctorId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  citaOrigenId       String?
+  citaOrigen         Cita?       @relation("TetoqueCitaOrigen", fields: [citaOrigenId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  citaControlId      String?
+  citaControl        Cita?       @relation("TetoqueCitaControl", fields: [citaControlId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  tipo               TipoTetoque
+  piezaDental        Int?
+  descripcionSintoma String
+  ajusteRealizado    String?
+  requiereSeguimientoWa Boolean @default(true)
+  resuelto           Boolean     @default(false)
+  fechaRegistro      DateTime    @default(now())
+
+  @@index([pacienteId, fechaRegistro])
+  @@map("RevisionTetoque")
+}
+
+// ============================================================
+// PILAR 03 — Presupuestos por fases y piezas
+// ============================================================
+
+model Presupuesto {
+  id                String             @id @default(cuid())
+  legacyId          String?            @unique
+  codigo            String             @unique
+  pacienteId        String
+  paciente          Paciente           @relation(fields: [pacienteId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  creadorId         String?
+  creador           Usuario?           @relation(fields: [creadorId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  estado            EstadoPresupuesto  @default(BORRADOR)
+  totalBruto         Decimal            @db.Decimal(10, 2)
+  descuentoImporte   Decimal            @default(0) @db.Decimal(10, 2)
+  totalFinal        Decimal            @db.Decimal(10, 2)
+  fechaEmision      DateTime           @default(now())
+  fechaAceptacion   DateTime?
+  lineas            LineaPresupuesto[]
+  cobros            Cobro[]
+
+  @@index([pacienteId, fechaEmision])
+  @@map("Presupuesto")
+}
+
+model LineaPresupuesto {
+  id             String      @id @default(cuid())
+  presupuestoId  String
+  presupuesto    Presupuesto @relation(fields: [presupuestoId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  fase           Int         @default(1)
+  concepto       String
+  piezaDental    Int?
+  cantidad       Int         @default(1)
+  precioUnitario Decimal     @db.Decimal(10, 2)
+  subtotal       Decimal     @db.Decimal(10, 2)
+  realizado      Boolean     @default(false)
+
+  @@map("LineaPresupuesto")
+}
+
+// ============================================================
+// PILAR 04 — Cobros, anticipos y liquidaciones
+// ============================================================
+
+model Cobro {
+  id             String       @id @default(cuid())
+  legacyId       String?      @unique
+  pacienteId     String
+  paciente       Paciente     @relation(fields: [pacienteId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  presupuestoId  String?
+  presupuesto    Presupuesto? @relation(fields: [presupuestoId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  registradoPorId String?
+  registradoPor  Usuario?     @relation(fields: [registradoPorId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  importe        Decimal      @db.Decimal(10, 2)
+  medioPago      MedioPago
+  esAnticipo     Boolean      @default(false)
+  fechaCobro     DateTime     @default(now())
+  notas          String?
+
+  @@index([pacienteId, fechaCobro])
+  @@map("Cobro")
+}
+
+// ============================================================
+// PILAR 05 — Laboratorio protésico y stock
+// ============================================================
+
+model TrabajoLaboratorio {
+  id                String    @id @default(cuid())
+  laboratorioNombre String
+  tipoTrabajo       String
+  piezaOArcada      String?
+  fechaEnvio        DateTime  @default(now())
+  fechaPrevista     DateTime?
+  fechaRecepcion    DateTime?
+  estado            String    @default("ENVIADO")
+  costeEstimado     Decimal?  @db.Decimal(10, 2)
+  clinicaId         String?
+  clinica           Clinica?  @relation(fields: [clinicaId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([estado, fechaPrevista])
+  @@map("TrabajoLaboratorio")
+}
+
+model ItemStock {
   id             String    @id @default(cuid())
-  legacyOid      Int?      @unique
-  budgetId       String
-  budget         Budget    @relation(fields: [budgetId], references: [id], onDelete: Cascade)
-  procedureId    String
-  procedure      Procedure @relation(fields: [procedureId], references: [id])
-  toothNumber    Int?
-  procedurePrice Decimal   @db.Decimal(10, 2)
-  discount       Decimal   @default(0) @db.Decimal(10, 2)
-  total          Decimal   @db.Decimal(10, 2)
+  referencia     String    @unique
+  nombre         String
+  categoria      String
+  cantidadActual Int       @default(0)
+  stockMinimo    Int       @default(5)
+  loteActual     String?
+  fechaCaducidad DateTime?
+  clinicaId      String?
+  clinica        Clinica?  @relation(fields: [clinicaId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([clinicaId])
+  @@map("ItemStock")
 }
 
-model Invoice {
-  id            String        @id @default(cuid())
-  legacyOid     Int?          @unique
-  invoiceNumber String?       @unique
-  patientId     String
-  patient       Patient       @relation(fields: [patientId], references: [id])
-  appointmentId String?
-  appointment   Appointment?  @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
-  doctorId      String?
-  doctor        StaffMember?  @relation(fields: [doctorId], references: [id], onDelete: SetNull)
-  date          DateTime      @default(now())
-  paymentMethod PaymentMethod @default(CARD)
-  paymentStatus PaymentStatus @default(PENDING)
-  discount      Decimal       @default(0) @db.Decimal(10, 2)
-  total         Decimal       @default(0) @db.Decimal(10, 2)
-  grandTotal    Decimal       @default(0) @db.Decimal(10, 2)
-  items         InvoiceItem[]
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+// ============================================================
+// PILAR 06 — Auditoría y trazabilidad RGPD
+// ============================================================
 
-  @@index([patientId, date])
-}
+model LogAuditoria {
+  id         String   @id @default(cuid())
+  usuarioId  String?
+  usuario    Usuario? @relation(fields: [usuarioId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  accion     String
+  entidad    String
+  entidadId  String?
+  detalle    String?
+  createdAt  DateTime @default(now())
 
-model InvoiceItem {
-  id             String    @id @default(cuid())
-  legacyOid      Int?      @unique
-  invoiceId      String
-  invoice        Invoice   @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  procedureId    String
-  procedure      Procedure @relation(fields: [procedureId], references: [id])
-  procedurePrice Decimal   @db.Decimal(10, 2)
-  discount       Decimal   @default(0) @db.Decimal(10, 2)
-  total          Decimal   @db.Decimal(10, 2)
+  @@index([createdAt])
+  @@map("LogAuditoria")
 }

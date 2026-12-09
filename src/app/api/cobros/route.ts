@@ -1,48 +1,163 @@
-import { NextRequest, NextResponse } from "next/server";
-import { PaymentMethod, PaymentStatus } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
-import { crearFactura } from "@/lib/finanzas-service";
+import { NextRequest, NextResponse } from 'next/server';
+import { MedioPago } from '@prisma/client';
+import { prisma } from '@/lib/prisma';
+import { autorizarPeticionApi } from '@/lib/autorizacionApi';
+import { registrarEventoAuditoria } from '@/lib/auditoria';
 
-export async function GET(request: NextRequest) {
+/**
+ * Cobros (Pilar 04) — modelo en español (Cobro/MedioPago).
+ * La versión anterior creaba "facturas" del modelo inglés (Invoice/InvoiceItem)
+ * que no existen en la base de datos real. El registro rápido de la página de
+ * presupuestos envía exactamente: {pacienteId, presupuestoId, importe, medioPago, esAnticipo}.
+ */
+
+function recortar(valor: unknown, max = 240): string {
+  return typeof valor === 'string' ? valor.trim().slice(0, max) : '';
+}
+
+export async function GET(req: NextRequest) {
+  const auth = await autorizarPeticionApi(req, { seccionRequerida: 'presupuestos' });
+  if (!auth.ok) return auth.respuesta;
+
   try {
-    const { searchParams } = new URL(request.url);
-    const patientId = searchParams.get("patientId") || searchParams.get("pacienteId") || undefined;
-    const statusParam = searchParams.get("paymentStatus") || searchParams.get("estado");
-    const where: Record<string, unknown> = {};
-    if (patientId) where.patientId = patientId;
-    if (statusParam && statusParam !== "ALL" && Object.values(PaymentStatus).includes(statusParam as PaymentStatus)) where.paymentStatus = statusParam as PaymentStatus;
-    const invoices = await prisma.invoice.findMany({ where, include: { patient: { select: { id: true, firstName: true, lastName: true, phone: true, dni: true } }, budget: { select: { id: true, status: true, grandTotal: true } }, items: { include: { procedure: true } } }, orderBy: { date: "desc" } });
-    return NextResponse.json({ ok: true, data: invoices });
+    const { searchParams } = new URL(req.url);
+    const pacienteId = (searchParams.get('pacienteId') || '').trim();
+    const presupuestoId = (searchParams.get('presupuestoId') || '').trim();
+
+    const cobros = await prisma.cobro.findMany({
+      where: {
+        ...(pacienteId ? { pacienteId } : {}),
+        ...(presupuestoId ? { presupuestoId } : {}),
+      },
+      include: {
+        paciente: { select: { id: true, nombre: true, apellidos: true, numHistoria: true } },
+        presupuesto: { select: { id: true, codigo: true, estado: true } },
+        registradoPor: { select: { id: true, nombre: true, apellidos: true } },
+      },
+      orderBy: { fechaCobro: 'desc' },
+      take: 300,
+    });
+
+    return NextResponse.json({
+      ok: true,
+      cobros: cobros.map((c) => ({
+        id: c.id,
+        paciente: c.paciente,
+        presupuesto: c.presupuesto,
+        registradoPor: c.registradoPor
+          ? `${c.registradoPor.nombre} ${c.registradoPor.apellidos}`.trim()
+          : null,
+        importe: Number(c.importe),
+        medioPago: c.medioPago,
+        esAnticipo: c.esAnticipo,
+        fechaCobro: c.fechaCobro.toISOString(),
+        notas: c.notas,
+      })),
+    });
   } catch (error) {
-    console.error("GET /api/cobros error:", error);
-    return NextResponse.json({ ok: false, error: "Error al obtener las facturas y cobros." }, { status: 500 });
+    console.error('GET /api/cobros error:', error);
+    return NextResponse.json(
+      { ok: false, error: 'Error al obtener los cobros.' },
+      { status: 500 }
+    );
   }
 }
 
-export async function POST(request: NextRequest) {
+export async function POST(req: NextRequest) {
+  const auth = await autorizarPeticionApi(req, { seccionRequerida: 'presupuestos' });
+  if (!auth.ok) return auth.respuesta;
+
   try {
-    const body = await request.json();
-    const patientId = String(body?.patientId ?? body?.pacienteId ?? "").trim();
-    const budgetId = body?.budgetId && String(body.budgetId).trim() !== "" ? String(body.budgetId).trim() : null;
-    const number = String(body?.number ?? body?.numeroFactura ?? `FAC-${Date.now()}`).trim();
-    const discount = Number(body?.discount ?? body?.descuento ?? 0);
-    const methodRaw = String(body?.paymentMethod ?? body?.medioPago ?? body?.metodoPago ?? "").toUpperCase();
-    const paymentMethod: PaymentMethod | undefined = Object.values(PaymentMethod).includes(methodRaw as PaymentMethod) ? (methodRaw as PaymentMethod) : undefined;
-    const statusRaw = String(body?.paymentStatus ?? body?.estadoCobro ?? body?.estado ?? "").toUpperCase();
-    const paymentStatus: PaymentStatus = Object.values(PaymentStatus).includes(statusRaw as PaymentStatus) ? (statusRaw as PaymentStatus) : PaymentStatus.PAID;
-    const paidAt = body?.paidAt ?? (paymentStatus === PaymentStatus.PAID ? new Date().toISOString() : null);
-    const rawItems = Array.isArray(body?.items) ? body.items : Array.isArray(body?.lineas) ? body.lineas : [];
-    if (!patientId) return NextResponse.json({ ok: false, error: "El paciente es obligatorio para registrar el cobro." }, { status: 400 });
-    const patient = await prisma.patient.findUnique({ where: { id: patientId }, select: { id: true } });
-    if (!patient) return NextResponse.json({ ok: false, error: "El paciente indicado no existe." }, { status: 404 });
-    let items = rawItems.map((item: Record<string, unknown>) => ({ procedureId: item?.procedureId && String(item.procedureId).trim() !== "" ? String(item.procedureId).trim() : null, description: String(item?.description ?? item?.descripcion ?? item?.concepto ?? "").trim(), quantity: Number(item?.quantity ?? item?.cantidad ?? 1), unitPrice: Number(item?.unitPrice ?? item?.precioUnitario ?? item?.importe ?? 0), toothNumber: item?.toothNumber !== undefined && item?.toothNumber !== null && item?.toothNumber !== "" ? Number(item.toothNumber) : null })).filter((item: { description: string; quantity: number; unitPrice: number }) => item.description.length > 0 && Number.isFinite(item.quantity) && item.quantity > 0 && Number.isFinite(item.unitPrice) && item.unitPrice >= 0);
-    if (items.length === 0 && budgetId) { const budget = await prisma.budget.findUnique({ where: { id: budgetId }, include: { items: true } }); if (budget && budget.items.length > 0) items = budget.items.map((bItem: { procedureId: string | null; description?: string | null; quantity?: number | null; unitPrice?: unknown; procedurePrice?: unknown; toothNumber: number | null }) => ({ procedureId: bItem.procedureId, description: String(bItem.description ?? "Tratamiento"), quantity: Number(bItem.quantity ?? 1), unitPrice: Number(bItem.unitPrice ?? bItem.procedurePrice ?? 0), toothNumber: bItem.toothNumber })); }
-    if (items.length === 0) { const amount = Number(body?.amount ?? body?.importe ?? body?.total ?? 0); if (Number.isFinite(amount) && amount > 0) items = [{ procedureId: null, description: String(body?.description ?? body?.concepto ?? "Cobro clínico").trim(), quantity: 1, unitPrice: amount, toothNumber: null }]; }
-    if (items.length === 0) return NextResponse.json({ ok: false, error: "Debe indicar líneas o un importe válido para el cobro." }, { status: 400 });
-    const created = await crearFactura(prisma, { patientId, budgetId, number, discount: Number.isFinite(discount) && discount >= 0 ? discount : 0, paymentMethod, paymentStatus, paidAt, items });
-    return NextResponse.json({ ok: true, data: created }, { status: 201 });
+    const body = (await req.json()) as Record<string, unknown>;
+    const pacienteId = recortar(body.pacienteId, 60);
+    const presupuestoId = recortar(body.presupuestoId, 60) || null;
+    const importe = Number(body.importe ?? body.total ?? 0);
+    const medioPagoRaw = recortar(body.medioPago ?? body.metodoPago, 20).toUpperCase();
+    const medioPago = Object.values(MedioPago).includes(medioPagoRaw as MedioPago)
+      ? (medioPagoRaw as MedioPago)
+      : MedioPago.TARJETA;
+    const esAnticipo = body.esAnticipo === true;
+
+    if (!pacienteId) {
+      return NextResponse.json(
+        { ok: false, error: 'El paciente es obligatorio para registrar el cobro.' },
+        { status: 400 }
+      );
+    }
+    if (!Number.isFinite(importe) || importe <= 0) {
+      return NextResponse.json(
+        { ok: false, error: 'Indica un importe válido para el cobro.' },
+        { status: 400 }
+      );
+    }
+
+    const paciente = await prisma.paciente.findUnique({
+      where: { id: pacienteId },
+      select: { id: true, clinicaId: true, nombre: true, apellidos: true },
+    });
+    if (!paciente) {
+      return NextResponse.json(
+        { ok: false, error: 'El paciente indicado no existe.' },
+        { status: 404 }
+      );
+    }
+    if (
+      auth.sesion.rol !== 'GESTOR' &&
+      paciente.clinicaId &&
+      !auth.sesion.clinicasPermitidas.includes(paciente.clinicaId)
+    ) {
+      return NextResponse.json(
+        { ok: false, error: 'El paciente pertenece a una clínica sin permisos para ti.' },
+        { status: 403 }
+      );
+    }
+
+    let presupuesto = null;
+    if (presupuestoId) {
+      presupuesto = await prisma.presupuesto.findUnique({
+        where: { id: presupuestoId },
+        select: { id: true, codigo: true, pacienteId: true },
+      });
+      if (!presupuesto) {
+        return NextResponse.json(
+          { ok: false, error: 'El presupuesto indicado no existe.' },
+          { status: 404 }
+        );
+      }
+      if (presupuesto.pacienteId !== pacienteId) {
+        return NextResponse.json(
+          { ok: false, error: 'El presupuesto no pertenece al paciente indicado.' },
+          { status: 400 }
+        );
+      }
+    }
+
+    const creado = await prisma.cobro.create({
+      data: {
+        pacienteId,
+        presupuestoId: presupuesto?.id ?? null,
+        registradoPorId: auth.sesion.usuarioId,
+        importe,
+        medioPago,
+        esAnticipo,
+        notas: recortar(body.notas) || null,
+      },
+    });
+
+    await registrarEventoAuditoria(prisma, {
+      usuarioId: auth.sesion.usuarioId,
+      accion: 'COBRO_REGISTRADO',
+      entidad: 'Cobro',
+      entidadId: creado.id,
+      detalle: `Cobro de ${importe.toFixed(2)} € (${medioPago}) de ${paciente.nombre} ${paciente.apellidos}${presupuesto ? ` en ${presupuesto.codigo}` : ''}.`,
+    });
+
+    return NextResponse.json({ ok: true, cobro: { id: creado.id } }, { status: 201 });
   } catch (error) {
-    console.error("POST /api/cobros error:", error);
-    return NextResponse.json({ ok: false, error: "Error al registrar el cobro." }, { status: 500 });
+    console.error('POST /api/cobros error:', error);
+    return NextResponse.json(
+      { ok: false, error: 'Error al registrar el cobro.' },
+      { status: 500 }
+    );
   }
 }

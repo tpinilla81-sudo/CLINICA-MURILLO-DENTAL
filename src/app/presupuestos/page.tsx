@@ -60,23 +60,34 @@ export default function PresupuestosPage() {
     const data = await res.json();
     if (data.ok) {
       setPresupuestos(data.presupuestos);
-      const mapPac = new Map<string, string>();
-      for (const p of data.presupuestos as PresupuestoItem[]) {
-        mapPac.set(p.paciente.id, `${p.paciente.nombre} ${p.paciente.apellidos}`);
-      }
-      if (mapPac.size > 0) {
-        setPacientesOpciones(Array.from(mapPac, ([id, label]) => ({ id, label })));
-        if (!pacienteId) setPacienteId(Array.from(mapPac.keys())[0]);
-      }
       if (data.presupuestos.length > 0 && !presupuestoCobroId) {
         setPresupuestoCobroId(data.presupuestos[0].id);
       }
     }
-  }, [estadoFiltro, pacienteId, presupuestoCobroId]);
+  }, [estadoFiltro, presupuestoCobroId]);
+
+  const cargarPacientes = useCallback(async () => {
+    const res = await fetch("/api/pacientes");
+    const data = await res.json();
+    if (data.ok && Array.isArray(data.pacientes)) {
+      const opciones = data.pacientes.map(
+        (p: { id: string; nombre: string; apellidos: string }) => ({
+          id: p.id,
+          label: `${p.nombre} ${p.apellidos}`,
+        })
+      );
+      setPacientesOpciones(opciones);
+      if (!pacienteId && opciones.length > 0) setPacienteId(opciones[0].id);
+    }
+  }, [pacienteId]);
 
   useEffect(() => {
     cargarPresupuestos();
   }, [cargarPresupuestos]);
+
+  useEffect(() => {
+    cargarPacientes();
+  }, [cargarPacientes]);
 
   async function onCrearPresupuesto(e: React.FormEvent) {
     e.preventDefault();

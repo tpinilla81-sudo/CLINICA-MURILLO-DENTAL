@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import React from 'react';
 import { SidebarNav } from '@/components/SidebarNav';
 import { GuardiaPermisos } from '@/components/GuardiaPermisos';
+import { ProveedorSesion } from '@/hooks/useSesion';
 
 export const metadata: Metadata = {
   title: 'Clínica Dental Dr. Pablo Murillo',
@@ -120,12 +121,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <style dangerouslySetInnerHTML={{ __html: GLOBAL_CSS }} />
       </head>
       <body>
-        <div className="app-shell">
-          <SidebarNav />
-          <main className="main-content">
-            <GuardiaPermisos>{children}</GuardiaPermisos>
-          </main>
-        </div>
+        <ProveedorSesion>
+          <div className="app-shell">
+            <SidebarNav />
+            <main className="main-content">
+              <GuardiaPermisos>{children}</GuardiaPermisos>
+            </main>
+          </div>
+        </ProveedorSesion>
       </body>
     </html>
   );

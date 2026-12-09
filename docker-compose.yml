@@ -1,0 +1,74 @@
+# ============================================================
+# Clínica Murillo Dental — despliegue en el servidor del cliente
+#   docker compose up -d  →  app + PostgreSQL + copias de seguridad
+# ============================================================
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-clinica}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
+      POSTGRES_DB: ${POSTGRES_DB:-clinica}
+      TZ: ${TZ:-Europe/Madrid}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-clinica} -d ${POSTGRES_DB:-clinica}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-clinica}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-clinica}
+      SESSION_SECRET: ${SESSION_SECRET:?Define SESSION_SECRET en .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      TZ: ${TZ:-Europe/Madrid}
+      COOKIE_HTTP_LOCAL: ${COOKIE_HTTP_LOCAL:-}
+    ports:
+      - "3000:3000"
+
+  backups:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
+      BACKUP_ENC_PASS: ${BACKUP_ENC_PASS:-}
+      PGUSER: ${POSTGRES_USER:-clinica}
+      PGDATABASE: ${POSTGRES_DB:-clinica}
+    volumes:
+      - ./backups:/backups
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        echo "[backups] Servicio de copias iniciado (1 cada 24 h, retención 30)."
+        while true; do
+          fecha=$$(date +%F-%H%M)
+          salida="/backups/clinica-$$fecha.sql.gz"
+          if pg_dump -h db -U $$PGUSER $$PGDATABASE | gzip > $$salida; then
+            if [ -n "$$BACKUP_ENC_PASS" ]; then
+              openssl enc -aes-256-cbc -pbkdf2 -pass file:<(echo "$$BACKUP_ENC_PASS") -in $$salida -out $$salida.enc && rm -f $$salida
+              echo "[backups] Copia cifrada creada: $$salida.enc"
+            else
+              echo "[backups] Copia creada: $$salida (sin cifrar: define BACKUP_ENC_PASS para cifrarlas)"
+            fi
+          else
+            echo "[backups] ERROR al crear la copia." >&2
+          fi
+          find /backups -name 'clinica-*.sql.gz*' -mtime +30 -delete || true
+          sleep 86400
+        done
+
+volumes:
+  pgdata:
