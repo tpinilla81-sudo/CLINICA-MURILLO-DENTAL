@@ -19,23 +19,9 @@ import {
   leerPacientes,
   leerSeguimientosTetoque,
 } from '@/lib/datosClinica';
+import OdontogramaFDI, { CaraDental, RegistroPiezaGrafico } from '@/components/OdontogramaFDI';
 
-const PIEZAS_FDI = [
-  '18', '17', '16', '15', '14', '13', '12', '11',
-  '21', '22', '23', '24', '25', '26', '27', '28',
-  '48', '47', '46', '45', '44', '43', '42', '41',
-  '31', '32', '33', '34', '35', '36', '37', '38',
-];
-
-const ESTADOS_PIEZA: { value: EstadoPiezaDental; label: string; bg: string }[] = [
-  { value: 'sano', label: 'Sano', bg: '#f1f5f9' },
-  { value: 'caries', label: 'Caries', bg: '#fee2e2' },
-  { value: 'obturacion', label: 'Obturación', bg: '#dbeafe' },
-  { value: 'corona', label: 'Corona', bg: '#e0f2fe' },
-  { value: 'implante', label: 'Implante', bg: '#ccfbf1' },
-  { value: 'endodoncia', label: 'Endodoncia', bg: '#fef3c7' },
-  { value: 'ausente', label: 'Ausente', bg: '#e5e7eb' },
-];
+const STORAGE_ODONTOGRAMA_GRAFICO_KEY = 'murillo_odontograma_grafico_v1';
 
 const CLINICAS_FALLBACK: ClinicaItem[] =
   Array.isArray(CLINICAS_INICIALES) && CLINICAS_INICIALES.length > 0
@@ -76,6 +62,27 @@ function obtenerClinicaActivaId(lista: ClinicaItem[]): string {
   return lista[0].id;
 }
 
+function leerOdontogramaGrafico(): Record<string, Record<string, RegistroPiezaGrafico>> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(STORAGE_ODONTOGRAMA_GRAFICO_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function guardarOdontogramaGrafico(
+  data: Record<string, Record<string, RegistroPiezaGrafico>>
+) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(STORAGE_ODONTOGRAMA_GRAFICO_KEY, JSON.stringify(data));
+    window.dispatchEvent(new Event('murillo-clinica-changed'));
+  } catch {}
+}
+
 export function SeccionPacientesPilar2({
   pacienteInicialId,
 }: {
@@ -97,7 +104,6 @@ export function SeccionPacientesPilar2({
     return lista[0]?.id || '';
   });
 
-  // Alta de paciente en padrón (prerrequisito para Agenda)
   const [nombre, setNombre] = useState('');
   const [apellidos, setApellidos] = useState('');
   const [telefono, setTelefono] = useState('');
@@ -107,13 +113,14 @@ export function SeccionPacientesPilar2({
   const [consentimientoFirmado, setConsentimientoFirmado] = useState(true);
   const [aviso, setAviso] = useState<string | null>(null);
 
-  // Pilar 02: Odontograma FDI
   const [odontogramas, setOdontogramas] = useState<
     Record<string, Record<string, EstadoPiezaDental>>
   >(() => leerOdontogramaPorPaciente());
+  const [odontogramasGraficos, setOdontogramasGraficos] = useState<
+    Record<string, Record<string, RegistroPiezaGrafico>>
+  >(() => leerOdontogramaGrafico());
   const [estadoPiezaActiva, setEstadoPiezaActiva] = useState<EstadoPiezaDental>('caries');
 
-  // Pilar 02: Pilar Tetoque
   const [tetoques, setTetoques] = useState<SeguimientoTetoque[]>(() =>
     leerSeguimientosTetoque()
   );
@@ -125,7 +132,6 @@ export function SeccionPacientesPilar2({
   const [fechaRevTetoque, setFechaRevTetoque] = useState('');
   const [waTetoque, setWaTetoque] = useState(true);
 
-  // Pilar 02: Notas clínicas
   const [notas, setNotas] = useState<NotaClinica[]>(() => leerNotasClinicas());
   const [profesionalNota, setProfesionalNota] = useState('Dr. Pablo Murillo');
   const [motivoNota, setMotivoNota] = useState('Consulta clínica');
@@ -139,6 +145,7 @@ export function SeccionPacientesPilar2({
       setClinicaId(obtenerClinicaActivaId(listaCli));
       setPacientes(leerPacientes());
       setOdontogramas(leerOdontogramaPorPaciente());
+      setOdontogramasGraficos(leerOdontogramaGrafico());
       setTetoques(leerSeguimientosTetoque());
       setNotas(leerNotasClinicas());
     };
@@ -220,21 +227,103 @@ export function SeccionPacientesPilar2({
     );
   }
 
-  function handleTogglePieza(pieza: string) {
-    if (!pacienteActual) return;
-    const prevPiezas = odontogramas[pacienteActual.id] || {};
-    const siguiente: EstadoPiezaDental =
-      prevPiezas[pieza] === estadoPiezaActiva ? 'sano' : estadoPiezaActiva;
-
+  function sincronizarEstadoGeneralPieza(
+    pacId: string,
+    pieza: string,
+    nuevoEstado: EstadoPiezaDental
+  ) {
+    const prevPiezas = odontogramas[pacId] || {};
     const nextOdo = {
       ...odontogramas,
-      [pacienteActual.id]: {
+      [pacId]: {
         ...prevPiezas,
-        [pieza]: siguiente,
+        [pieza]: nuevoEstado,
       },
     };
     setOdontogramas(nextOdo);
     guardarOdontogramaPorPaciente(nextOdo);
+  }
+
+  function handleClickPiezaGrafica(pieza: string) {
+    if (!pacienteActual) return;
+    setPiezaTetoque(pieza);
+
+    const pacId = pacienteActual.id;
+    const prevGrafPac = odontogramasGraficos[pacId] || {};
+    const prevReg: RegistroPiezaGrafico = prevGrafPac[pieza] || {
+      estadoGeneral: odontogramas[pacId]?.[pieza] || 'sano',
+      caras: {},
+    };
+
+    if (estadoPiezaActiva === 'sano') {
+      const nextReg: RegistroPiezaGrafico = { estadoGeneral: 'sano', caras: {} };
+      const nextGraf = { ...odontogramasGraficos, [pacId]: { ...prevGrafPac, [pieza]: nextReg } };
+      setOdontogramasGraficos(nextGraf);
+      guardarOdontogramaGrafico(nextGraf);
+      sincronizarEstadoGeneralPieza(pacId, pieza, 'sano');
+      return;
+    }
+
+    if (estadoPiezaActiva === 'corona' || estadoPiezaActiva === 'implante' || estadoPiezaActiva === 'endodoncia' || estadoPiezaActiva === 'ausente') {
+      const siguienteEstado: EstadoPiezaDental =
+        prevReg.estadoGeneral === estadoPiezaActiva ? 'sano' : estadoPiezaActiva;
+      const nextReg: RegistroPiezaGrafico = {
+        ...prevReg,
+        estadoGeneral: siguienteEstado,
+      };
+      const nextGraf = { ...odontogramasGraficos, [pacId]: { ...prevGrafPac, [pieza]: nextReg } };
+      setOdontogramasGraficos(nextGraf);
+      guardarOdontogramaGrafico(nextGraf);
+      sincronizarEstadoGeneralPieza(pacId, pieza, siguienteEstado);
+    }
+  }
+
+  function handleClickCaraGrafica(pieza: string, cara: CaraDental) {
+    if (!pacienteActual) return;
+    setPiezaTetoque(pieza);
+
+    const pacId = pacienteActual.id;
+    const prevGrafPac = odontogramasGraficos[pacId] || {};
+    const prevReg: RegistroPiezaGrafico = prevGrafPac[pieza] || {
+      estadoGeneral: odontogramas[pacId]?.[pieza] || 'sano',
+      caras: {},
+    };
+    const prevCaras = { ...(prevReg.caras || {}) };
+
+    if (estadoPiezaActiva === 'sano') {
+      delete prevCaras[cara];
+    } else if (estadoPiezaActiva === 'caries' || estadoPiezaActiva === 'obturacion') {
+      if (prevCaras[cara] === estadoPiezaActiva) {
+        delete prevCaras[cara];
+      } else {
+        prevCaras[cara] = estadoPiezaActiva;
+      }
+    }
+
+    const tieneCarasMarcadas = Object.keys(prevCaras).length > 0;
+    const nuevoEstadoGeneral: EstadoPiezaDental = tieneCarasMarcadas
+      ? prevCaras.O === 'caries' || Object.values(prevCaras).includes('caries')
+        ? 'caries'
+        : 'obturacion'
+      : prevReg.estadoGeneral === 'caries' || prevReg.estadoGeneral === 'obturacion'
+      ? 'sano'
+      : prevReg.estadoGeneral;
+
+    const nextReg: RegistroPiezaGrafico = {
+      estadoGeneral: nuevoEstadoGeneral,
+      caras: prevCaras,
+    };
+
+    const nextGraf = {
+      ...odontogramasGraficos,
+      [pacId]: {
+        ...prevGrafPac,
+        [pieza]: nextReg,
+      },
+    };
+    setOdontogramasGraficos(nextGraf);
+    guardarOdontogramaGrafico(nextGraf);
+    sincronizarEstadoGeneralPieza(pacId, pieza, nuevoEstadoGeneral);
   }
 
   function handleGuardarTetoque(e: React.FormEvent) {
@@ -290,6 +379,9 @@ export function SeccionPacientesPilar2({
   }
 
   const piezasActuales = pacienteActual ? odontogramas[pacienteActual.id] || {} : {};
+  const registrosGraficosActuales = pacienteActual
+    ? odontogramasGraficos[pacienteActual.id] || {}
+    : {};
   const tetoquesPaciente = pacienteActual
     ? tetoques.filter((t) => t.pacienteId === pacienteActual.id)
     : [];
@@ -313,8 +405,15 @@ export function SeccionPacientesPilar2({
         }}
       >
         <div>
-          <div style={{ fontSize: '11px', fontWeight: 800, color: '#0e848d', letterSpacing: '1.5px' }}>
-            SECCIÓN PACIENTES · PILAR 02 (HISTORIA CLÍNICA, ODONTOGRAMA &amp; TETOQUE)
+          <div
+            style={{
+              fontSize: '11px',
+              fontWeight: 800,
+              color: '#0e848d',
+              letterSpacing: '1.5px',
+            }}
+          >
+            SECCIÓN PACIENTES · PILAR 02 (HISTORIA CLÍNICA, ODONTOGRAMA GRÁFICO &amp; TETOQUE)
           </div>
           <div style={{ fontSize: '13px', color: '#475569' }}>
             Padrón de pacientes y expediente clínico del Pilar 02 ({clinicaActual?.nombre || ''}).
@@ -353,7 +452,6 @@ export function SeccionPacientesPilar2({
         </div>
       )}
 
-      {/* Alta de paciente */}
       <div
         style={{
           backgroundColor: '#ffffff',
@@ -432,8 +530,7 @@ export function SeccionPacientesPilar2({
         </form>
       </div>
 
-      {/* Padrón + Expediente Pilar 02 */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 320px) 1fr', gap: '16px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 310px) 1fr', gap: '16px', alignItems: 'start' }}>
         <div
           style={{
             backgroundColor: '#ffffff',
@@ -478,7 +575,9 @@ export function SeccionPacientesPilar2({
                     fontSize: '13px',
                   }}
                 >
-                  <strong>{p.nombre} {p.apellidos}</strong>
+                  <strong>
+                    {p.nombre} {p.apellidos}
+                  </strong>
                   <div style={{ fontSize: '12px', color: '#475569' }}>Tel: {p.telefono}</div>
                 </button>
               );
@@ -514,60 +613,23 @@ export function SeccionPacientesPilar2({
                 </div>
               </div>
 
-              {/* Odontograma FDI */}
-              <div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '8px' }}>
-                  {ESTADOS_PIEZA.map((est) => (
-                    <button
-                      key={est.value}
-                      type="button"
-                      onClick={() => setEstadoPiezaActiva(est.value)}
-                      style={{
-                        padding: '4px 8px',
-                        borderRadius: '6px',
-                        backgroundColor: est.bg,
-                        border:
-                          estadoPiezaActiva === est.value
-                            ? '1.5px solid #0e848d'
-                            : '1px solid #cbd5e1',
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {est.label}
-                    </button>
-                  ))}
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, minmax(36px, 1fr))', gap: '6px' }}>
-                  {PIEZAS_FDI.map((pz) => {
-                    const st = piezasActuales[pz] || 'sano';
-                    const info = ESTADOS_PIEZA.find((e) => e.value === st) || ESTADOS_PIEZA[0];
-                    return (
-                      <button
-                        key={pz}
-                        type="button"
-                        onClick={() => handleTogglePieza(pz)}
-                        style={{
-                          padding: '6px 4px',
-                          borderRadius: '6px',
-                          border: '1px solid #cbd5e1',
-                          backgroundColor: info.bg,
-                          fontSize: '12px',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <div>{pz}</div>
-                        <div style={{ fontSize: '10px', fontWeight: 500 }}>{info.label}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              <OdontogramaFDI
+                piezas={piezasActuales}
+                registrosGraficos={registrosGraficosActuales}
+                estadoActivo={estadoPiezaActiva}
+                piezaSeleccionada={piezaTetoque}
+                onCambiarEstadoActivo={setEstadoPiezaActiva}
+                onClickPieza={handleClickPiezaGrafica}
+                onClickCara={handleClickCaraGrafica}
+              />
 
-              {/* Pilar Tetoque + Notas clínicas */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '12px' }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+                  gap: '12px',
+                }}
+              >
                 <form
                   onSubmit={handleGuardarTetoque}
                   style={{
@@ -588,20 +650,37 @@ export function SeccionPacientesPilar2({
                       placeholder="Pieza (ej. 16)"
                       value={piezaTetoque}
                       onChange={(e) => setPiezaTetoque(e.target.value)}
-                      style={{ padding: '7px', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#fff' }}
+                      style={{
+                        padding: '7px',
+                        borderRadius: '6px',
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: '#fff',
+                      }}
                     />
                     <input
                       placeholder="Tratamiento"
                       value={tratamientoTetoque}
                       onChange={(e) => setTratamientoTetoque(e.target.value)}
-                      style={{ padding: '7px', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#fff' }}
+                      style={{
+                        padding: '7px',
+                        borderRadius: '6px',
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: '#fff',
+                      }}
                     />
                     <select
                       value={tipoTetoque}
                       onChange={(e) =>
-                        setTipoTetoque(e.target.value as SeguimientoTetoque['oclusionSensibilidad'])
+                        setTipoTetoque(
+                          e.target.value as SeguimientoTetoque['oclusionSensibilidad']
+                        )
                       }
-                      style={{ padding: '7px', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#fff' }}
+                      style={{
+                        padding: '7px',
+                        borderRadius: '6px',
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: '#fff',
+                      }}
                     >
                       <option value="toque_oclusal">Toque / oclusión</option>
                       <option value="sensibilidad">Sensibilidad</option>
@@ -612,14 +691,24 @@ export function SeccionPacientesPilar2({
                       type="date"
                       value={fechaRevTetoque}
                       onChange={(e) => setFechaRevTetoque(e.target.value)}
-                      style={{ padding: '7px', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#fff' }}
+                      style={{
+                        padding: '7px',
+                        borderRadius: '6px',
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: '#fff',
+                      }}
                     />
                   </div>
                   <input
                     placeholder="Observaciones de ajuste o revisión"
                     value={obsTetoque}
                     onChange={(e) => setObsTetoque(e.target.value)}
-                    style={{ padding: '7px', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#fff' }}
+                    style={{
+                      padding: '7px',
+                      borderRadius: '6px',
+                      border: '1px solid #cbd5e1',
+                      backgroundColor: '#fff',
+                    }}
                   />
                   <label style={{ fontSize: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <input
@@ -701,13 +790,23 @@ export function SeccionPacientesPilar2({
                       placeholder="Profesional"
                       value={profesionalNota}
                       onChange={(e) => setProfesionalNota(e.target.value)}
-                      style={{ padding: '7px', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#fff' }}
+                      style={{
+                        padding: '7px',
+                        borderRadius: '6px',
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: '#fff',
+                      }}
                     />
                     <input
                       placeholder="Motivo"
                       value={motivoNota}
                       onChange={(e) => setMotivoNota(e.target.value)}
-                      style={{ padding: '7px', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#fff' }}
+                      style={{
+                        padding: '7px',
+                        borderRadius: '6px',
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: '#fff',
+                      }}
                     />
                   </div>
                   <textarea
@@ -715,7 +814,12 @@ export function SeccionPacientesPilar2({
                     placeholder="Evolución, diagnóstico o procedimiento realizado..."
                     value={textoNota}
                     onChange={(e) => setTextoNota(e.target.value)}
-                    style={{ padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#fff' }}
+                    style={{
+                      padding: '8px',
+                      borderRadius: '6px',
+                      border: '1px solid #cbd5e1',
+                      backgroundColor: '#fff',
+                    }}
                   />
                   <button
                     type="submit"
