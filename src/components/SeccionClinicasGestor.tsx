@@ -66,7 +66,6 @@ export function SeccionClinicasGestor() {
     obtenerClinicaActivaGuardada(obtenerClinicasGuardadas())
   );
 
-  // Campos para dar de alta una clínica
   const [nombre, setNombre] = useState('');
   const [codigo, setCodigo] = useState('');
   const [ciudad, setCiudad] = useState('');
@@ -176,8 +175,7 @@ export function SeccionClinicasGestor() {
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '16px' }}>
-      {/* Alta de nueva clínica */}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '16px', width: '100%' }}>
       <div
         style={{
           backgroundColor: '#ffffff',
@@ -290,7 +288,6 @@ export function SeccionClinicasGestor() {
         </form>
       </div>
 
-      {/* Listado de clínicas dadas de alta */}
       <div
         style={{
           backgroundColor: '#ffffff',
@@ -302,11 +299,9 @@ export function SeccionClinicasGestor() {
           gap: '12px',
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h3 style={{ margin: 0, fontSize: '16px', color: '#0f172a' }}>
-            Clínicas dadas de alta ({clinicas.length})
-          </h3>
-        </div>
+        <h3 style={{ margin: 0, fontSize: '16px', color: '#0f172a' }}>
+          Clínicas dadas de alta ({clinicas.length})
+        </h3>
 
         <div
           style={{
