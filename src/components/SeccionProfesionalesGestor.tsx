@@ -58,7 +58,7 @@ export function SeccionProfesionalesGestor() {
   const [clinicas, setClinicas] = useState<ClinicaItem[]>(() => obtenerClinicas());
   const [cuentas, setCuentas] = useState<CuentaAcceso[]>(() => obtenerCuentas());
 
-  // Campos para dar de alta un nuevo profesional
+  // Alta nuevo profesional
   const [nombre, setNombre] = useState('');
   const [especialidadOrCargo, setEspecialidadOrCargo] = useState('Odontología General');
   const [rol, setRol] = useState<CuentaAcceso['rol']>('PROFESIONAL');
@@ -66,6 +66,14 @@ export function SeccionProfesionalesGestor() {
   const [clinicaId, setClinicaId] = useState<string>(
     () => obtenerClinicas()[0]?.id || 'clinica-1'
   );
+
+  // Edición (lápiz)
+  const [editandoId, setEditandoId] = useState<string | null>(null);
+  const [editNombre, setEditNombre] = useState('');
+  const [editEspecialidad, setEditEspecialidad] = useState('');
+  const [editRol, setEditRol] = useState<CuentaAcceso['rol']>('PROFESIONAL');
+  const [editPassword, setEditPassword] = useState('');
+
   const [mensaje, setMensaje] = useState<string | null>(null);
 
   useEffect(() => {
@@ -119,6 +127,54 @@ export function SeccionProfesionalesGestor() {
     setMensaje(`Profesional "${nuevaCuenta.nombre}" dado de alta.`);
   }
 
+  function iniciarEdicion(cta: CuentaAcceso) {
+    setEditandoId(cta.id);
+    setEditNombre(cta.nombre || '');
+    setEditEspecialidad(cta.especialidadOrCargo || '');
+    setEditRol(cta.rol);
+    setEditPassword(cta.password || '');
+    setMensaje(null);
+  }
+
+  function cancelarEdicion() {
+    setEditandoId(null);
+  }
+
+  function guardarEdicion(id: string) {
+    if (!editNombre.trim()) {
+      setMensaje('El nombre del profesional no puede estar vacío.');
+      return;
+    }
+    const actualizada = cuentas.map((cta) =>
+      cta.id === id
+        ? {
+            ...cta,
+            nombre: editNombre.trim(),
+            especialidadOrCargo:
+              editEspecialidad.trim() ||
+              (editRol === 'GESTOR' ? 'Gestor' : 'Profesional'),
+            rol: editRol,
+            password: editPassword.trim() || undefined,
+          }
+        : cta
+    );
+    setCuentas(actualizada);
+    guardarCuentasEnStorage(actualizada);
+    setEditandoId(null);
+    setMensaje('Datos del profesional actualizados.');
+  }
+
+  function handleEliminarProfesional(id: string) {
+    if (cuentas.length <= 1) {
+      setMensaje('Debe mantenerse al menos una cuenta activa.');
+      return;
+    }
+    const restante = cuentas.filter((cta) => cta.id !== id);
+    setCuentas(restante);
+    guardarCuentasEnStorage(restante);
+    if (editandoId === id) setEditandoId(null);
+  }
+
   function toggleClinica(cuentaId: string, cliId: string) {
     const actualizada = cuentas.map((cta) => {
       if (cta.id !== cuentaId) return cta;
@@ -152,8 +208,7 @@ export function SeccionProfesionalesGestor() {
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '16px' }}>
-      {/* Alta de profesional */}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '16px', width: '100%' }}>
       <div
         style={{
           backgroundColor: '#ffffff',
@@ -256,7 +311,6 @@ export function SeccionProfesionalesGestor() {
         </form>
       </div>
 
-      {/* Listado de profesionales y cuentas */}
       <div
         style={{
           backgroundColor: '#ffffff',
@@ -286,6 +340,7 @@ export function SeccionProfesionalesGestor() {
             const secs = Array.isArray(cta.seccionesPermitidas)
               ? cta.seccionesPermitidas
               : [];
+            const estaEditando = editandoId === cta.id;
 
             return (
               <div
@@ -300,12 +355,141 @@ export function SeccionProfesionalesGestor() {
                   gap: '8px',
                 }}
               >
-                <div>
-                  <strong style={{ fontSize: '14px', color: '#0f172a' }}>{cta.nombre}</strong>{' '}
-                  <span style={{ fontSize: '12px', color: '#475569' }}>
-                    · {cta.rol === 'GESTOR' ? 'Gestor' : cta.especialidadOrCargo}
-                  </span>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '8px',
+                  }}
+                >
+                  <div>
+                    <strong style={{ fontSize: '14px', color: '#0f172a' }}>{cta.nombre}</strong>{' '}
+                    <span style={{ fontSize: '12px', color: '#475569' }}>
+                      · {cta.rol === 'GESTOR' ? 'Gestor' : cta.especialidadOrCargo}
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <button
+                      type="button"
+                      onClick={() => (estaEditando ? cancelarEdicion() : iniciarEdicion(cta))}
+                      title="Editar profesional"
+                      aria-label={`Editar ${cta.nombre}`}
+                      style={{
+                        padding: '3px 7px',
+                        borderRadius: '6px',
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: estaEditando ? '#e0f2fe' : '#ffffff',
+                        color: '#0f172a',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      ✎
+                    </button>
+
+                    {cuentas.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleEliminarProfesional(cta.id)}
+                        title="Eliminar profesional"
+                        aria-label={`Eliminar ${cta.nombre}`}
+                        style={{
+                          padding: '3px 7px',
+                          borderRadius: '6px',
+                          border: '1px solid #fecaca',
+                          backgroundColor: '#fef2f2',
+                          color: '#b91c1c',
+                          fontSize: '12px',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {estaEditando && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '6px',
+                      padding: '8px',
+                      borderRadius: '8px',
+                      backgroundColor: '#f8fafc',
+                      border: '1px solid #e2e8f0',
+                    }}
+                  >
+                    <input
+                      value={editNombre}
+                      onChange={(e) => setEditNombre(e.target.value)}
+                      placeholder="Nombre y apellidos"
+                      style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
+                    />
+                    <input
+                      value={editEspecialidad}
+                      onChange={(e) => setEditEspecialidad(e.target.value)}
+                      placeholder="Especialidad o cargo"
+                      style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
+                    />
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                      <select
+                        value={editRol}
+                        onChange={(e) => setEditRol(e.target.value as CuentaAcceso['rol'])}
+                        style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
+                      >
+                        <option value="PROFESIONAL">Profesional</option>
+                        <option value="GESTOR">Gestor</option>
+                      </select>
+                      <input
+                        type="password"
+                        value={editPassword}
+                        onChange={(e) => setEditPassword(e.target.value)}
+                        placeholder="Contraseña"
+                        style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
+                      />
+                    </div>
+                    <div style={{ display: 'flex', gap: '6px' }}>
+                      <button
+                        type="button"
+                        onClick={() => guardarEdicion(cta.id)}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: '6px',
+                          border: 'none',
+                          backgroundColor: '#0e848d',
+                          color: '#ffffff',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Guardar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={cancelarEdicion}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: '6px',
+                          border: '1px solid #cbd5e1',
+                          backgroundColor: '#ffffff',
+                          color: '#334155',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <div style={{ fontSize: '11px', fontWeight: 700, color: '#334155' }}>
                   Clínicas:
