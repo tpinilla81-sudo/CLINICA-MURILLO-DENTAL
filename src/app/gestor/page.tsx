@@ -4,18 +4,23 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import SeccionAgendaCalendario from '@/components/SeccionAgendaCalendario';
 import SeccionPacientesPilar2 from '@/components/SeccionPacientesPilar2';
+import SeccionClinicasGestor from '@/components/SeccionClinicasGestor';
+import SeccionProfesionalesGestor from '@/components/SeccionProfesionalesGestor';
 import { SeccionIndice, STORAGE_SESION_ACTIVA_KEY } from '@/lib/datosClinica';
 
-const SECCIONES_INDICE: { id: SeccionIndice; titulo: string }[] = [
+type SeccionGestor = SeccionIndice | 'profesionales';
+
+const SECCIONES_GESTOR: { id: SeccionGestor; titulo: string }[] = [
   { id: 'agenda', titulo: 'Agenda' },
   { id: 'pacientes', titulo: 'Pacientes (Pilar 02)' },
+  { id: 'clinicas', titulo: 'Clínicas' },
+  { id: 'profesionales', titulo: 'Profesionales' },
   { id: 'presupuestos', titulo: 'Presupuestos' },
   { id: 'operativa', titulo: 'Operativa' },
-  { id: 'clinicas', titulo: 'Clínicas' },
 ];
 
 export default function GestorPage() {
-  const [seccionActiva, setSeccionActiva] = useState<SeccionIndice>('agenda');
+  const [seccionActiva, setSeccionActiva] = useState<SeccionGestor>('agenda');
   const [nombreUsuario, setNombreUsuario] = useState<string>('Gestor General');
 
   useEffect(() => {
@@ -51,7 +56,7 @@ export default function GestorPage() {
           </strong>
 
           <nav style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-            {SECCIONES_INDICE.map((sec) => {
+            {SECCIONES_GESTOR.map((sec) => {
               const activa = seccionActiva === sec.id;
               return (
                 <button
@@ -92,22 +97,27 @@ export default function GestorPage() {
       <main>
         {seccionActiva === 'agenda' && <SeccionAgendaCalendario />}
         {seccionActiva === 'pacientes' && <SeccionPacientesPilar2 />}
-        {seccionActiva !== 'agenda' && seccionActiva !== 'pacientes' && (
-          <div style={{ padding: '24px' }}>
-            <div
-              style={{
-                backgroundColor: '#ffffff',
-                border: '1px solid #d6e3e7',
-                borderRadius: '12px',
-                padding: '20px',
-                fontSize: '14px',
-                color: '#334155',
-              }}
-            >
-              Sección <strong>{seccionActiva}</strong> aislada en el índice principal.
+        {seccionActiva === 'clinicas' && <SeccionClinicasGestor />}
+        {seccionActiva === 'profesionales' && <SeccionProfesionalesGestor />}
+        {seccionActiva !== 'agenda' &&
+          seccionActiva !== 'pacientes' &&
+          seccionActiva !== 'clinicas' &&
+          seccionActiva !== 'profesionales' && (
+            <div style={{ padding: '24px' }}>
+              <div
+                style={{
+                  backgroundColor: '#ffffff',
+                  border: '1px solid #d6e3e7',
+                  borderRadius: '12px',
+                  padding: '20px',
+                  fontSize: '14px',
+                  color: '#334155',
+                }}
+              >
+                Sección <strong>{seccionActiva}</strong> aislada en el índice principal.
+              </div>
             </div>
-          </div>
-        )}
+          )}
       </main>
     </div>
   );
