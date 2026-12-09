@@ -11,35 +11,42 @@ import {
   STORAGE_CUENTAS_KEY,
 } from '@/lib/datosClinica';
 
-const TODAS_SECCIONES: { id: SeccionIndice; label: string }[] = [
-  { id: 'agenda', label: 'Agenda' },
-  { id: 'pacientes', label: 'Pacientes' },
-  { id: 'presupuestos', label: 'Presupuestos' },
-  { id: 'operativa', label: 'Operativa' },
-  { id: 'clinicas', label: 'Clínicas' },
+const SECCIONES_DISPONIBLES: { id: SeccionIndice; titulo: string }[] = [
+  { id: 'agenda', titulo: 'Agenda' },
+  { id: 'pacientes', titulo: 'Pacientes' },
+  { id: 'presupuestos', titulo: 'Presupuestos' },
+  { id: 'operativa', titulo: 'Operativa' },
+  { id: 'clinicas', titulo: 'Clínicas' },
 ];
 
-function leerClinicas(): ClinicaItem[] {
+function obtenerClinicas(): ClinicaItem[] {
   if (typeof window === 'undefined') return CLINICAS_INICIALES;
   try {
     const raw = localStorage.getItem(STORAGE_CLINICAS_KEY);
-    const parsed = raw ? JSON.parse(raw) : null;
-    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-  } catch {}
-  return CLINICAS_INICIALES;
+    if (raw === null) return CLINICAS_INICIALES;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : CLINICAS_INICIALES;
+  } catch {
+    return CLINICAS_INICIALES;
+  }
 }
 
-function leerCuentas(): CuentaAcceso[] {
+function obtenerCuentas(): CuentaAcceso[] {
   if (typeof window === 'undefined') return CUENTAS_INICIALES;
   try {
     const raw = localStorage.getItem(STORAGE_CUENTAS_KEY);
-    const parsed = raw ? JSON.parse(raw) : null;
-    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-  } catch {}
-  return CUENTAS_INICIALES;
+    if (raw === null) {
+      localStorage.setItem(STORAGE_CUENTAS_KEY, JSON.stringify(CUENTAS_INICIALES));
+      return CUENTAS_INICIALES;
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : CUENTAS_INICIALES;
+  } catch {
+    return CUENTAS_INICIALES;
+  }
 }
 
-function guardarCuentas(lista: CuentaAcceso[]): void {
+function guardarCuentasEnStorage(lista: CuentaAcceso[]): void {
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(STORAGE_CUENTAS_KEY, JSON.stringify(lista));
@@ -48,226 +55,315 @@ function guardarCuentas(lista: CuentaAcceso[]): void {
 }
 
 export function SeccionProfesionalesGestor() {
-  const [clinicas, setClinicas] = useState<ClinicaItem[]>(() => leerClinicas());
-  const [cuentas, setCuentas] = useState<CuentaAcceso[]>(() => leerCuentas());
+  const [clinicas, setClinicas] = useState<ClinicaItem[]>(() => obtenerClinicas());
+  const [cuentas, setCuentas] = useState<CuentaAcceso[]>(() => obtenerCuentas());
+
+  // Campos para dar de alta un nuevo profesional
   const [nombre, setNombre] = useState('');
-  const [especialidad, setEspecialidad] = useState('Odontología General');
+  const [especialidadOrCargo, setEspecialidadOrCargo] = useState('Odontología General');
+  const [rol, setRol] = useState<CuentaAcceso['rol']>('PROFESIONAL');
   const [password, setPassword] = useState('');
-  const [clinicaAsignada, setClinicaAsignada] = useState<string>(
-    () => leerClinicas()[0]?.id || 'clinica-1'
+  const [clinicaId, setClinicaId] = useState<string>(
+    () => obtenerClinicas()[0]?.id || 'clinica-1'
   );
+  const [mensaje, setMensaje] = useState<string | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const sync = () => {
-      setClinicas(leerClinicas());
-      setCuentas(leerCuentas());
+    const sincronizar = () => {
+      const listaCli = obtenerClinicas();
+      setClinicas(listaCli);
+      setClinicaId((prev) =>
+        listaCli.some((c) => c.id === prev) ? prev : listaCli[0]?.id || ''
+      );
+      setCuentas(obtenerCuentas());
     };
-    window.addEventListener('storage', sync);
-    window.addEventListener('murillo-clinica-changed', sync);
-    window.addEventListener('murillo-sesion-changed', sync);
+    window.addEventListener('storage', sincronizar);
+    window.addEventListener('murillo-clinica-changed', sincronizar);
+    window.addEventListener('murillo-sesion-changed', sincronizar);
     return () => {
-      window.removeEventListener('storage', sync);
-      window.removeEventListener('murillo-clinica-changed', sync);
-      window.removeEventListener('murillo-sesion-changed', sync);
+      window.removeEventListener('storage', sincronizar);
+      window.removeEventListener('murillo-clinica-changed', sincronizar);
+      window.removeEventListener('murillo-sesion-changed', sincronizar);
     };
   }, []);
 
-  function handleCrearProfesional(e: React.FormEvent) {
+  function handleAltaProfesional(e: React.FormEvent) {
     e.preventDefault();
-    if (!nombre.trim()) return;
-    const nueva: CuentaAcceso = {
-      id: `prof-${Date.now()}`,
+    setMensaje(null);
+    if (!nombre.trim()) {
+      setMensaje('Introduce el nombre del profesional para darlo de alta.');
+      return;
+    }
+
+    const nuevaCuenta: CuentaAcceso = {
+      id: `cuenta-${Date.now()}`,
       nombre: nombre.trim(),
-      rol: 'PROFESIONAL',
-      especialidadOrCargo: especialidad.trim() || 'Profesional',
+      rol,
+      especialidadOrCargo:
+        especialidadOrCargo.trim() ||
+        (rol === 'GESTOR' ? 'Gestor' : 'Profesional'),
       password: password.trim() || undefined,
-      clinicasPermitidas: [clinicaAsignada],
-      seccionesPermitidas: ['agenda', 'pacientes'],
+      clinicasPermitidas: clinicaId ? [clinicaId] : clinicas.map((c) => c.id),
+      seccionesPermitidas:
+        rol === 'GESTOR'
+          ? ['agenda', 'pacientes', 'presupuestos', 'operativa', 'clinicas']
+          : ['agenda', 'pacientes'],
     };
-    const next = [...cuentas, nueva];
-    setCuentas(next);
-    guardarCuentas(next);
+
+    const actualizada = [...cuentas, nuevaCuenta];
+    setCuentas(actualizada);
+    guardarCuentasEnStorage(actualizada);
     setNombre('');
     setPassword('');
+    setMensaje(`Profesional "${nuevaCuenta.nombre}" dado de alta.`);
   }
 
-  function toggleSeccionCuenta(cuentaId: string, sec: SeccionIndice) {
-    const next = cuentas.map((c) => {
-      if (c.id !== cuentaId) return c;
-      const actual = Array.isArray(c.seccionesPermitidas) ? c.seccionesPermitidas : [];
-      const existe = actual.includes(sec);
-      const updated = existe ? actual.filter((item) => item !== sec) : [...actual, sec];
-      return { ...c, seccionesPermitidas: updated };
+  function toggleClinica(cuentaId: string, cliId: string) {
+    const actualizada = cuentas.map((cta) => {
+      if (cta.id !== cuentaId) return cta;
+      const actuales = Array.isArray(cta.clinicasPermitidas)
+        ? cta.clinicasPermitidas
+        : [];
+      const existe = actuales.includes(cliId);
+      const siguientes = existe
+        ? actuales.filter((item) => item !== cliId)
+        : [...actuales, cliId];
+      return { ...cta, clinicasPermitidas: siguientes };
     });
-    setCuentas(next);
-    guardarCuentas(next);
+    setCuentas(actualizada);
+    guardarCuentasEnStorage(actualizada);
   }
 
-  function toggleClinicaCuenta(cuentaId: string, cliId: string) {
-    const next = cuentas.map((c) => {
-      if (c.id !== cuentaId) return c;
-      const actual = Array.isArray(c.clinicasPermitidas) ? c.clinicasPermitidas : [];
-      const existe = actual.includes(cliId);
-      const updated = existe ? actual.filter((item) => item !== cliId) : [...actual, cliId];
-      return { ...c, clinicasPermitidas: updated };
+  function toggleSeccion(cuentaId: string, sec: SeccionIndice) {
+    const actualizada = cuentas.map((cta) => {
+      if (cta.id !== cuentaId) return cta;
+      const actuales = Array.isArray(cta.seccionesPermitidas)
+        ? cta.seccionesPermitidas
+        : [];
+      const existe = actuales.includes(sec);
+      const siguientes = existe
+        ? actuales.filter((item) => item !== sec)
+        : [...actuales, sec];
+      return { ...cta, seccionesPermitidas: siguientes };
     });
-    setCuentas(next);
-    guardarCuentas(next);
+    setCuentas(actualizada);
+    guardarCuentasEnStorage(actualizada);
   }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '16px' }}>
+      {/* Alta de profesional */}
       <div
         style={{
           backgroundColor: '#ffffff',
           border: '1px solid #d6e3e7',
           borderRadius: '12px',
-          padding: '14px 16px',
+          padding: '16px',
         }}
       >
-        <div style={{ fontSize: '11px', fontWeight: 800, color: '#0e848d', letterSpacing: '1.5px' }}>
-          SECCIÓN PROFESIONALES · EQUIPO, CLÍNICAS Y PERMISOS
+        <div
+          style={{
+            fontSize: '11px',
+            fontWeight: 800,
+            color: '#0e848d',
+            letterSpacing: '1.5px',
+          }}
+        >
+          PROFESIONALES · CUENTAS Y ALTA DE EQUIPO
         </div>
-        <div style={{ fontSize: '13px', color: '#475569' }}>
-          Alta de profesionales y asignación de clínicas y secciones permitidas.
-        </div>
+        <h2 style={{ margin: '4px 0 12px', fontSize: '17px', color: '#0f172a' }}>
+          Dar de alta nuevo profesional
+        </h2>
+
+        {mensaje && (
+          <div
+            style={{
+              marginBottom: '12px',
+              padding: '8px 12px',
+              borderRadius: '8px',
+              backgroundColor: '#eef7f9',
+              border: '1px solid #bddbe2',
+              color: '#09636a',
+              fontSize: '13px',
+              fontWeight: 600,
+            }}
+          >
+            {mensaje}
+          </div>
+        )}
+
+        <form
+          onSubmit={handleAltaProfesional}
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))',
+            gap: '8px',
+          }}
+        >
+          <input
+            placeholder="Nombre y apellidos *"
+            value={nombre}
+            onChange={(e) => setNombre(e.target.value)}
+            style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+          />
+          <input
+            placeholder="Especialidad o cargo"
+            value={especialidadOrCargo}
+            onChange={(e) => setEspecialidadOrCargo(e.target.value)}
+            style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+          />
+          <select
+            value={rol}
+            onChange={(e) => setRol(e.target.value as CuentaAcceso['rol'])}
+            style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+          >
+            <option value="PROFESIONAL">Profesional</option>
+            <option value="GESTOR">Gestor</option>
+          </select>
+          <select
+            value={clinicaId}
+            onChange={(e) => setClinicaId(e.target.value)}
+            style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+          >
+            {clinicas.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.nombre}
+              </option>
+            ))}
+          </select>
+          <input
+            type="password"
+            placeholder="Contraseña (opcional)"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+          />
+          <button
+            type="submit"
+            style={{
+              padding: '9px 14px',
+              borderRadius: '8px',
+              border: 'none',
+              backgroundColor: '#0e848d',
+              color: '#ffffff',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            + Alta profesional
+          </button>
+        </form>
       </div>
 
-      <form
-        onSubmit={handleCrearProfesional}
+      {/* Listado de profesionales y cuentas */}
+      <div
         style={{
           backgroundColor: '#ffffff',
           border: '1px solid #d6e3e7',
           borderRadius: '12px',
           padding: '16px',
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))',
-          gap: '8px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '12px',
         }}
       >
-        <input
-          placeholder="Nombre profesional *"
-          value={nombre}
-          onChange={(e) => setNombre(e.target.value)}
-          style={{ padding: '8px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
-        />
-        <input
-          placeholder="Especialidad o cargo"
-          value={especialidad}
-          onChange={(e) => setEspecialidad(e.target.value)}
-          style={{ padding: '8px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
-        />
-        <select
-          value={clinicaAsignada}
-          onChange={(e) => setClinicaAsignada(e.target.value)}
-          style={{ padding: '8px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
-        >
-          {clinicas.map((cl) => (
-            <option key={cl.id} value={cl.id}>
-              {cl.nombre}
-            </option>
-          ))}
-        </select>
-        <input
-          type="password"
-          placeholder="Contraseña (opcional)"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          style={{ padding: '8px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
-        />
-        <button
-          type="submit"
+        <h3 style={{ margin: 0, fontSize: '16px', color: '#0f172a' }}>
+          Profesionales dados de alta ({cuentas.length})
+        </h3>
+
+        <div
           style={{
-            padding: '9px 12px',
-            borderRadius: '8px',
-            border: 'none',
-            backgroundColor: '#0e848d',
-            color: '#ffffff',
-            fontWeight: 700,
-            cursor: 'pointer',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+            gap: '12px',
           }}
         >
-          + Añadir profesional
-        </button>
-      </form>
+          {cuentas.map((cta) => {
+            const clis = Array.isArray(cta.clinicasPermitidas)
+              ? cta.clinicasPermitidas
+              : [];
+            const secs = Array.isArray(cta.seccionesPermitidas)
+              ? cta.seccionesPermitidas
+              : [];
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: '12px' }}>
-        {cuentas.map((cta) => {
-          const secs = Array.isArray(cta.seccionesPermitidas) ? cta.seccionesPermitidas : [];
-          const clis = Array.isArray(cta.clinicasPermitidas) ? cta.clinicasPermitidas : [];
-          return (
-            <div
-              key={cta.id}
-              style={{
-                backgroundColor: '#ffffff',
-                border: '1px solid #d6e3e7',
-                borderRadius: '12px',
-                padding: '14px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '8px',
-              }}
-            >
-              <div>
-                <strong>{cta.nombre}</strong>{' '}
-                <span style={{ fontSize: '12px', color: '#475569' }}>
-                  ({cta.rol === 'GESTOR' ? 'Gestor' : cta.especialidadOrCargo})
-                </span>
-              </div>
+            return (
+              <div
+                key={cta.id}
+                style={{
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '10px',
+                  padding: '12px',
+                  backgroundColor: '#ffffff',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                }}
+              >
+                <div>
+                  <strong style={{ fontSize: '14px', color: '#0f172a' }}>{cta.nombre}</strong>{' '}
+                  <span style={{ fontSize: '12px', color: '#475569' }}>
+                    · {cta.rol === 'GESTOR' ? 'Gestor' : cta.especialidadOrCargo}
+                  </span>
+                </div>
 
-              <div style={{ fontSize: '12px', fontWeight: 700 }}>Clínicas asignadas:</div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                {clinicas.map((cl) => {
-                  const activa = clis.includes(cl.id);
-                  return (
-                    <button
-                      key={cl.id}
-                      type="button"
-                      onClick={() => toggleClinicaCuenta(cta.id, cl.id)}
-                      style={{
-                        padding: '4px 8px',
-                        borderRadius: '6px',
-                        border: activa ? '1.5px solid #0e848d' : '1px solid #cbd5e1',
-                        backgroundColor: activa ? '#eef7f9' : '#ffffff',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {cl.nombre}
-                    </button>
-                  );
-                })}
-              </div>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#334155' }}>
+                  Clínicas:
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                  {clinicas.map((c) => {
+                    const marcada = clis.includes(c.id);
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => toggleClinica(cta.id, c.id)}
+                        style={{
+                          padding: '4px 8px',
+                          borderRadius: '6px',
+                          border: marcada ? '1.5px solid #0e848d' : '1px solid #cbd5e1',
+                          backgroundColor: marcada ? '#eef7f9' : '#ffffff',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {c.nombre}
+                      </button>
+                    );
+                  })}
+                </div>
 
-              <div style={{ fontSize: '12px', fontWeight: 700 }}>Secciones habilitadas:</div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                {TODAS_SECCIONES.map((s) => {
-                  const habilitada = secs.includes(s.id);
-                  return (
-                    <button
-                      key={s.id}
-                      type="button"
-                      onClick={() => toggleSeccionCuenta(cta.id, s.id)}
-                      style={{
-                        padding: '4px 8px',
-                        borderRadius: '6px',
-                        border: habilitada ? '1.5px solid #0284c7' : '1px solid #cbd5e1',
-                        backgroundColor: habilitada ? '#e0f2fe' : '#ffffff',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {s.label}
-                    </button>
-                  );
-                })}
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#334155' }}>
+                  Secciones:
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                  {SECCIONES_DISPONIBLES.map((s) => {
+                    const activa = secs.includes(s.id);
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => toggleSeccion(cta.id, s.id)}
+                        style={{
+                          padding: '4px 8px',
+                          borderRadius: '6px',
+                          border: activa ? '1.5px solid #0284c7' : '1px solid #cbd5e1',
+                          backgroundColor: activa ? '#e0f2fe' : '#ffffff',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {s.titulo}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
     </div>
   );
