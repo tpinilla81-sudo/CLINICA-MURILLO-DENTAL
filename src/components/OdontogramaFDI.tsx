@@ -22,13 +22,13 @@ const HERRAMIENTAS: {
   bg: string;
   detalle: string;
 }[] = [
-  { value: 'sano', label: 'Sano / Limpiar', color: '#475569', bg: '#f1f5f9', detalle: 'Restaura pieza' },
+  { value: 'sano', label: 'Sano / Limpiar', color: '#475569', bg: '#f1f5f9', detalle: 'Restaura pieza o cara' },
   { value: 'caries', label: 'Caries (cara)', color: '#dc2626', bg: '#fee2e2', detalle: 'Pinta cara en rojo' },
   { value: 'obturacion', label: 'Obturación (cara)', color: '#2563eb', bg: '#dbeafe', detalle: 'Pinta cara en azul' },
-  { value: 'corona', label: 'Corona', color: '#0284c7', bg: '#e0f2fe', detalle: 'Pieza completa' },
+  { value: 'corona', label: 'Corona', color: '#0284c7', bg: '#e0f2fe', detalle: 'Contorno de corona en pieza' },
   { value: 'implante', label: 'Implante', color: '#0d9488', bg: '#ccfbf1', detalle: 'Fijación en raíz' },
   { value: 'endodoncia', label: 'Endodoncia', color: '#d97706', bg: '#fef3c7', detalle: 'Conducto radicular' },
-  { value: 'ausente', label: 'Ausente', color: '#374151', bg: '#e5e7eb', detalle: 'Marca con X' },
+  { value: 'ausente', label: 'Ausente', color: '#374151', bg: '#e5e7eb', detalle: 'Marca pieza con X' },
 ];
 
 function colorCara(valor?: 'caries' | 'obturacion'): string {
@@ -58,11 +58,8 @@ function PiezaDentalSVG({
   const esImplante = estadoGeneral === 'implante';
   const esEndodoncia = estadoGeneral === 'endodoncia';
 
-  // Trapecios de las 5 caras sobre caja 44x44 (centro en 8, 8..36, 36)
-  // Superior: arriba=V, abajo=L | Inferior: arriba=L, abajo=V
   const caraArriba: CaraDental = esSuperior ? 'V' : 'L';
   const caraAbajo: CaraDental = esSuperior ? 'L' : 'V';
-  // Derecho anatomico (C1 y C4): izquierda=D, derecha=M | Izquierdo anatomico (C2 y C3): izquierda=M, derecha=D
   const esLadoDerechoPaciente = codigo.startsWith('1') || codigo.startsWith('4');
   const caraIzquierda: CaraDental = esLadoDerechoPaciente ? 'D' : 'M';
   const caraDerecha: CaraDental = esLadoDerechoPaciente ? 'M' : 'D';
@@ -71,7 +68,16 @@ function PiezaDentalSVG({
     <svg width="44" height="26" viewBox="0 0 44 26" style={{ display: 'block' }}>
       {esImplante ? (
         <g transform={esSuperior ? 'translate(0,0)' : 'translate(0,26) scale(1,-1)'}>
-          <rect x="17" y="4" width="10" height="19" rx="2" fill="#ccfbf1" stroke="#0d9488" strokeWidth="1.5" />
+          <rect
+            x="17"
+            y="4"
+            width="10"
+            height="19"
+            rx="2"
+            fill="#ccfbf1"
+            stroke="#0d9488"
+            strokeWidth="1.5"
+          />
           <line x1="15" y1="8" x2="29" y2="8" stroke="#0d9488" strokeWidth="1.6" />
           <line x1="15" y1="12" x2="29" y2="12" stroke="#0d9488" strokeWidth="1.6" />
           <line x1="15" y1="16" x2="29" y2="16" stroke="#0d9488" strokeWidth="1.6" />
@@ -103,7 +109,6 @@ function PiezaDentalSVG({
 
   const renderCorona5Caras = () => (
     <svg width="44" height="44" viewBox="0 0 44 44" style={{ display: 'block' }}>
-      {/* Cara superior */}
       <polygon
         points="4,4 40,4 31,13 13,13"
         fill={colorCara(caras[caraArriba])}
@@ -115,7 +120,6 @@ function PiezaDentalSVG({
         }}
         style={{ cursor: 'pointer' }}
       />
-      {/* Cara inferior */}
       <polygon
         points="13,31 31,31 40,40 4,40"
         fill={colorCara(caras[caraAbajo])}
@@ -127,7 +131,6 @@ function PiezaDentalSVG({
         }}
         style={{ cursor: 'pointer' }}
       />
-      {/* Cara izquierda */}
       <polygon
         points="4,4 13,13 13,31 4,40"
         fill={colorCara(caras[caraIzquierda])}
@@ -139,7 +142,6 @@ function PiezaDentalSVG({
         }}
         style={{ cursor: 'pointer' }}
       />
-      {/* Cara derecha */}
       <polygon
         points="40,4 40,40 31,31 31,13"
         fill={colorCara(caras[caraDerecha])}
@@ -151,7 +153,6 @@ function PiezaDentalSVG({
         }}
         style={{ cursor: 'pointer' }}
       />
-      {/* Cara central (Oclusal / Incisal) */}
       <rect
         x="13"
         y="13"
@@ -167,7 +168,6 @@ function PiezaDentalSVG({
         style={{ cursor: 'pointer' }}
       />
 
-      {/* Aro de Corona */}
       {esCorona && (
         <rect
           x="2.5"
@@ -182,7 +182,6 @@ function PiezaDentalSVG({
         />
       )}
 
-      {/* Aspa de Ausente */}
       {esAusente && (
         <g pointerEvents="none">
           <line x1="4" y1="4" x2="40" y2="40" stroke="#374151" strokeWidth="3" />
@@ -211,7 +210,14 @@ function PiezaDentalSVG({
     >
       {esSuperior ? (
         <>
-          <span style={{ fontSize: '11px', fontWeight: 800, color: '#0f172a', marginBottom: '2px' }}>
+          <span
+            style={{
+              fontSize: '11px',
+              fontWeight: 800,
+              color: '#0f172a',
+              marginBottom: '2px',
+            }}
+          >
             {codigo}
           </span>
           {renderRaiz()}
@@ -221,7 +227,14 @@ function PiezaDentalSVG({
         <>
           {renderCorona5Caras()}
           {renderRaiz()}
-          <span style={{ fontSize: '11px', fontWeight: 800, color: '#0f172a', marginTop: '2px' }}>
+          <span
+            style={{
+              fontSize: '11px',
+              fontWeight: 800,
+              color: '#0f172a',
+              marginTop: '2px',
+            }}
+          >
             {codigo}
           </span>
         </>
@@ -253,7 +266,10 @@ export function OdontogramaFDI({
   }
 
   function manejarClickCara(codigo: string, cara: CaraDental) {
-    if (onClickCara && (estadoActivo === 'caries' || estadoActivo === 'obturacion' || estadoActivo === 'sano')) {
+    if (
+      onClickCara &&
+      (estadoActivo === 'caries' || estadoActivo === 'obturacion' || estadoActivo === 'sano')
+    ) {
       onClickCara(codigo, cara);
     } else {
       onClickPieza(codigo);
@@ -357,7 +373,15 @@ export function OdontogramaFDI({
         </div>
       </div>
 
-      <div style={{ overflowX: 'auto', display: 'flex', flexDirection: 'column', gap: '10px', paddingBottom: '4px' }}>
+      <div
+        style={{
+          overflowX: 'auto',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '10px',
+          paddingBottom: '4px',
+        }}
+      >
         <div
           style={{
             display: 'flex',
