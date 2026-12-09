@@ -1,12 +1,12 @@
 'use client';
 
 import React from 'react';
-import EspacioPilar2Agenda from '@/components/EspacioPilar2Agenda';
+import SeccionAgendaCalendario from '@/components/SeccionAgendaCalendario';
 
 export default function AgendaPage() {
   return (
     <main style={{ minHeight: '100vh', backgroundColor: '#f3f7f8' }}>
-      <EspacioPilar2Agenda />
+      <SeccionAgendaCalendario />
     </main>
   );
 }
