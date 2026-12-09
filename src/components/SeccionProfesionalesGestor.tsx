@@ -90,8 +90,8 @@ export function SeccionProfesionalesGestor() {
       setMensaje('Introduce el nombre del profesional para darlo de alta.');
       return;
     }
-    if (password.trim().length < 6) {
-      setMensaje('Indica una contraseña inicial de al menos 6 caracteres.');
+    if (password.trim() && password.trim().length < 6) {
+      setMensaje('La contraseña inicial debe tener al menos 6 caracteres (o déjala vacía para asignarla después).');
       return;
     }
 
@@ -126,7 +126,9 @@ export function SeccionProfesionalesGestor() {
     setNombre('');
     setPassword('');
     setMensaje(
-      `Profesional «${data.usuario?.nombre || nombre.trim()}» dado de alta. Email de acceso: ${data.usuario?.email || '—'}`
+      data.usuario?.tienePassword
+        ? `Profesional «${data.usuario?.nombre || nombre.trim()}» dado de alta.`
+        : `Profesional «${data.usuario?.nombre || nombre.trim()}» dado de alta SIN contraseña: asígnasela desde Editar cuando quieras.`
     );
     await cargarCuentas();
   }
@@ -310,11 +312,16 @@ export function SeccionProfesionalesGestor() {
           </select>
           <input
             type="password"
-            placeholder="Contraseña inicial *"
+            placeholder="Contraseña inicial (opcional)"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             style={inputStyle}
           />
+          <div style={{ fontSize: '12px', color: '#5b6b73', marginTop: '-6px' }}>
+            Puedes dejarla vacía: la cuenta aparecerá en el listado del login,
+            pero no podrá entrar hasta que le asignes una contraseña desde
+            Editar.
+          </div>
           <button
             type="submit"
             style={{

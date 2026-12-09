@@ -125,9 +125,12 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    if (password.length < 6) {
+    // La contraseña inicial es OPCIONAL: se puede crear la cuenta ahora y
+    // asignarle la contraseña después desde «Editar». Una cuenta sin
+    // contraseña existe en el listado del login pero NO puede iniciar sesión.
+    if (password && password.length < 6) {
       return NextResponse.json(
-        { ok: false, error: 'Indica una contraseña inicial de al menos 6 caracteres.' },
+        { ok: false, error: 'La contraseña inicial debe tener al menos 6 caracteres.' },
         { status: 400 }
       );
     }
@@ -157,7 +160,7 @@ export async function POST(req: NextRequest) {
         telefono: normalizarTexto(body.telefono) || null,
         rol: rolBdDeApp(rolApp),
         activo: true,
-        passwordHash: hashearPassword(password),
+        passwordHash: password ? hashearPassword(password) : null,
         especialidad: normalizarTexto(body.especialidadOrCargo) || null,
         clinicasPermitidas: clinicas,
         seccionesPermitidas: secciones,
@@ -169,7 +172,9 @@ export async function POST(req: NextRequest) {
       accion: 'USUARIO_CREADO',
       entidad: 'Usuario',
       entidadId: creado.id,
-      detalle: `Cuenta «${nombre}» (${rolApp}) creada.`,
+      detalle: password
+        ? `Cuenta «${nombre}» (${rolApp}) creada con contraseña.`
+        : `Cuenta «${nombre}» (${rolApp}) creada SIN contraseña: el gestor debe asignársela desde Editar.`,
     });
 
     return NextResponse.json(
@@ -210,9 +215,11 @@ export async function PATCH(req: NextRequest) {
     const datos: Prisma.UsuarioUpdateInput = {};
 
     if (typeof body.nombre === 'string' && body.nombre.trim()) {
-      const partes = body.nombre.trim().split(/\s+/);
-      datos.nombre = partes[0];
-      datos.apellidos = partes.slice(1).join(' ');
+      // El nombre completo vive en `nombre` (misma convención que el seed):
+      // es el identificador del login y el texto que muestra el listado.
+      // NO se divide en nombre/apellidos — eso rompería el acceso.
+      datos.nombre = body.nombre.trim();
+      datos.apellidos = '';
     }
     if (typeof body.especialidadOrCargo === 'string') {
       datos.especialidad = body.especialidadOrCargo.trim() || null;

@@ -5,14 +5,17 @@ import { NextRequest, NextResponse } from 'next/server';
  * en servidor). Verifica la firma HMAC-SHA256 de la cookie de sesión con
  * Web Crypto (compatible con el runtime de middleware) y redirige:
  *   - páginas sin sesión válida → / (login)
- *   - /api/* sin sesión válida → 401 (excepto /api/auth/login)
+ *   - /api/* sin sesión válida → 401 (excepto /api/auth/login y /api/auth/cuentas)
  */
 
 const NOMBRE_COOKIE_SESION = 'clinica_session';
 
 // Rutas accesibles sin sesión.
 const PAGINAS_PUBLICAS = new Set(['/']);
-const APIS_PUBLICAS = new Set(['/api/auth/login']);
+const APIS_PUBLICAS = new Set([
+  '/api/auth/login',
+  '/api/auth/cuentas', // listado de cuentas activas para el selector del login
+]);
 
 function base64UrlABytes(valor: string): Uint8Array<ArrayBuffer> {
   const base64 = valor.replace(/-/g, '+').replace(/_/g, '/');

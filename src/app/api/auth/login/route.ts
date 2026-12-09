@@ -14,6 +14,10 @@ import { registrarEventoAuditoria } from '@/lib/auditoria';
  * Login REAL: verifica la contraseña (scrypt) contra Usuario.passwordHash.
  * La versión anterior no pedía contraseña y creaba una sesión de GESTOR para
  * cualquier nombre desconocido.
+ *
+ * Identificación: SOLO por nombre de usuario (tal como aparece en el listado
+ * de cuentas del login), sin distinción de mayúsculas. El email NO se acepta
+ * como identificador: es un dato interno que el login no muestra.
  */
 
 function rolAppDe(rolBd: string): 'GESTOR' | 'PROFESIONAL' {
@@ -37,19 +41,32 @@ export async function POST(req: NextRequest) {
 
     if (!identificador || !password) {
       return NextResponse.json(
-        { ok: false, error: 'Introduce tu usuario/email y tu contraseña.' },
+        { ok: false, error: 'Introduce tu usuario y tu contraseña.' },
         { status: 400 }
       );
     }
 
     const usuario = await prisma.usuario.findFirst({
-      where: {
-        OR: [
-          { email: identificador.toLowerCase() },
-          { nombre: identificador },
-        ],
-      },
+      where: { nombre: { equals: identificador, mode: 'insensitive' } },
     });
+
+    // Cuenta activa pero todavía sin contraseña: mensaje específico y útil.
+    // No filtra nada que el listado público de cuentas ya no muestre.
+    if (usuario && usuario.activo && !usuario.passwordHash) {
+      await registrarEventoAuditoria(prisma, {
+        accion: 'LOGIN_ERROR',
+        entidad: 'Usuario',
+        detalle: `Intento de acceso con «${identificador}»: la cuenta aún no tiene contraseña asignada.`,
+      });
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            'Esta cuenta aún no tiene contraseña. Pide al gestor que la asigne desde Profesionales.',
+        },
+        { status: 401 }
+      );
+    }
 
     const credencialesValidas =
       usuario !== null &&

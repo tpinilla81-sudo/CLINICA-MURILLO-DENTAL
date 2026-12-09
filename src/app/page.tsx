@@ -1,12 +1,38 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+
+interface CuentaLogin {
+  nombre: string;
+  sinPassword: boolean;
+}
 
 export default function HomePage() {
   const [usuario, setUsuario] = useState<string>('');
   const [password, setPassword] = useState<string>('');
   const [errorPass, setErrorPass] = useState<string | null>(null);
   const [entrando, setEntrando] = useState<boolean>(false);
+  const [cuentas, setCuentas] = useState<CuentaLogin[]>([]);
+
+  // Listado de cuentas activas (solo nombre y si tiene contraseña), para que
+  // cada miembro del equipo pulse la suya. Era parte del login original de la
+  // clínica; ahora viene de la base de datos vía /api/auth/cuentas.
+  useEffect(() => {
+    let vivo = true;
+    fetch('/api/auth/cuentas')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { ok?: boolean; cuentas?: CuentaLogin[] } | null) => {
+        if (vivo && data?.ok && Array.isArray(data.cuentas)) {
+          setCuentas(data.cuentas);
+        }
+      })
+      .catch(() => {
+        /* Sin listado el login sigue siendo usable escribiendo el usuario. */
+      });
+    return () => {
+      vivo = false;
+    };
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -147,7 +173,7 @@ export default function HomePage() {
             htmlFor="usuario-input"
             style={{ fontSize: '13px', fontWeight: 700, color: '#1f2937' }}
           >
-            Usuario o email
+            Usuario
             <input
               id="usuario-input"
               name="usuario"
@@ -156,7 +182,7 @@ export default function HomePage() {
               autoComplete="username"
               value={usuario}
               onChange={(e) => setUsuario(e.target.value)}
-              placeholder="Ej. Gestor General o gestor@clinica.local"
+              placeholder="Ej. Gestor General"
               style={{
                 width: '100%',
                 height: '42px',
@@ -170,6 +196,74 @@ export default function HomePage() {
               }}
             />
           </label>
+
+          {cuentas.length > 0 && (
+            <div>
+              <div
+                style={{
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  letterSpacing: '1px',
+                  color: '#6b878e',
+                  textTransform: 'uppercase',
+                  marginBottom: '8px',
+                }}
+              >
+                Cuentas activas — pulsa la tuya
+              </div>
+              <ul
+                style={{
+                  listStyle: 'none',
+                  margin: 0,
+                  padding: 0,
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: '8px',
+                }}
+              >
+                {cuentas.map((c) => (
+                  <li key={c.nombre}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUsuario(c.nombre);
+                        setErrorPass(null);
+                      }}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '7px 12px',
+                        fontSize: '13px',
+                        fontWeight: 600,
+                        color: usuario === c.nombre ? '#ffffff' : '#0e848d',
+                        backgroundColor: usuario === c.nombre ? '#0a7e86' : '#eef7f9',
+                        border: `1px solid ${usuario === c.nombre ? '#0a7e86' : '#cde2e7'}`,
+                        borderRadius: '999px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {c.nombre}
+                      {c.sinPassword && (
+                        <span
+                          style={{
+                            fontSize: '10px',
+                            fontWeight: 700,
+                            padding: '1px 6px',
+                            borderRadius: '6px',
+                            backgroundColor: usuario === c.nombre ? 'rgba(255,255,255,0.25)' : '#fef3c7',
+                            color: usuario === c.nombre ? '#ffffff' : '#92400e',
+                          }}
+                        >
+                          sin contraseña
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <label
             htmlFor="password-input"
@@ -228,8 +322,9 @@ export default function HomePage() {
               color: '#5b6b73',
             }}
           >
-            El acceso y los permisos se verifican en el servidor. Si no recuerdas
-            tu contraseña, pide al gestor que la renueve desde Profesionales.
+            El acceso y los permisos se verifican en el servidor. El gestor
+            crea las cuentas en Profesionales y les asigna su contraseña; sin
+            ella no se puede entrar.
           </div>
 
           <button

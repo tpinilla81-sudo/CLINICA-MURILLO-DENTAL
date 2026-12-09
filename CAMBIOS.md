@@ -28,6 +28,9 @@ Reparación ejecutada sobre `main` con estos objetivos: adoptar el modelo de los
 - Sesión = **cookie `clinica_session` httpOnly firmada HMAC-SHA256 con exp de 7 días**, un solo módulo de firma (`firmaSesion.ts`); `sesion.ts` duplicado eliminado.
 - **`SESSION_SECRET` obligatorio en producción** (sin fallback): si falta, la app no emite ni valida tokens. Generación documentada (`openssl rand -base64 32`).
 - `/acceso` redirige a `/` (el login alternativo sin contraseña desaparece).
+- El login mantiene el **listado de cuentas** de la UI original (cada miembro pulsa la suya), ahora alimentado por PostgreSQL vía `GET /api/auth/cuentas` (público y filtrado: solo nombre y si tiene contraseña; nunca email, rol ni ids).
+- El identificador es **solo el nombre de usuario** (sin distinción de mayúsculas); el email ya no se acepta en el login.
+- Las cuentas pueden crearse **sin contraseña** («Contraseña inicial (opcional)» en Profesionales): aparecen en el listado del login con la etiqueta «sin contraseña» y no pueden entrar hasta que el gestor se la asigne desde Editar; el login responde entonces con un mensaje claro. *(Ajuste pedido por el cliente, 10-dic-2026.)*
 - Login correcto/incorrecto queda en auditoría; mensajes de error genéricos (no revelan si el usuario existe).
 
 ## 3. Autorización real por endpoint (antes nunca denegaba)
