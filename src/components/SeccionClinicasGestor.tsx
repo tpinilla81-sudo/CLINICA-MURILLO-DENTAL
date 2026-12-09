@@ -66,6 +66,7 @@ export function SeccionClinicasGestor() {
     obtenerClinicaActivaGuardada(obtenerClinicasGuardadas())
   );
 
+  // Alta nueva clínica
   const [nombre, setNombre] = useState('');
   const [codigo, setCodigo] = useState('');
   const [ciudad, setCiudad] = useState('');
@@ -73,6 +74,17 @@ export function SeccionClinicasGestor() {
   const [telefono, setTelefono] = useState('');
   const [horaInicio, setHoraInicio] = useState<number>(9);
   const [horaFin, setHoraFin] = useState<number>(20);
+
+  // Edición (lápiz)
+  const [editandoId, setEditandoId] = useState<string | null>(null);
+  const [editNombre, setEditNombre] = useState('');
+  const [editCodigo, setEditCodigo] = useState('');
+  const [editCiudad, setEditCiudad] = useState('');
+  const [editDireccion, setEditDireccion] = useState('');
+  const [editTelefono, setEditTelefono] = useState('');
+  const [editHoraInicio, setEditHoraInicio] = useState<number>(9);
+  const [editHoraFin, setEditHoraFin] = useState<number>(20);
+
   const [mensaje, setMensaje] = useState<string | null>(null);
 
   useEffect(() => {
@@ -153,6 +165,50 @@ export function SeccionClinicasGestor() {
     setMensaje(`Clínica "${nuevaClinica.nombre}" dada de alta.`);
   }
 
+  function iniciarEdicion(cli: ClinicaItem) {
+    setEditandoId(cli.id);
+    setEditNombre(cli.nombre || '');
+    setEditCodigo(cli.codigo || '');
+    setEditCiudad(cli.ciudad || '');
+    setEditDireccion(cli.direccion || '');
+    setEditTelefono(cli.telefono || '');
+    setEditHoraInicio(cli.horaInicio ?? 9);
+    setEditHoraFin(cli.horaFin ?? 20);
+    setMensaje(null);
+  }
+
+  function cancelarEdicion() {
+    setEditandoId(null);
+  }
+
+  function guardarEdicion(id: string) {
+    if (!editNombre.trim()) {
+      setMensaje('El nombre de la clínica no puede estar vacío.');
+      return;
+    }
+    const hIni = Math.max(6, Math.min(22, Number(editHoraInicio) || 9));
+    const hFin = Math.max(hIni + 1, Math.min(23, Number(editHoraFin) || 20));
+
+    const actualizada = clinicas.map((c) =>
+      c.id === id
+        ? {
+            ...c,
+            nombre: editNombre.trim(),
+            codigo: editCodigo.trim().toUpperCase() || c.codigo,
+            ciudad: editCiudad.trim(),
+            direccion: editDireccion.trim(),
+            telefono: editTelefono.trim(),
+            horaInicio: hIni,
+            horaFin: hFin,
+          }
+        : c
+    );
+    setClinicas(actualizada);
+    guardarClinicasEnStorage(actualizada);
+    setEditandoId(null);
+    setMensaje('Cambios de la clínica guardados.');
+  }
+
   function handleToggleEstado(id: string) {
     const actualizada = clinicas.map((c) =>
       c.id === id ? { ...c, activa: c.activa === false ? true : false } : c
@@ -169,6 +225,7 @@ export function SeccionClinicasGestor() {
     const restante = clinicas.filter((c) => c.id !== id);
     setClinicas(restante);
     guardarClinicasEnStorage(restante);
+    if (editandoId === id) setEditandoId(null);
     if (clinicaActivaId === id && restante[0]) {
       marcarActiva(restante[0].id);
     }
@@ -306,13 +363,15 @@ export function SeccionClinicasGestor() {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))',
             gap: '12px',
           }}
         >
           {clinicas.map((cli) => {
             const esActiva = cli.id === clinicaActivaId;
             const habilitada = cli.activa !== false;
+            const estaEditando = editandoId === cli.id;
+
             return (
               <div
                 key={cli.id}
@@ -323,7 +382,7 @@ export function SeccionClinicasGestor() {
                   padding: '12px',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '6px',
+                  gap: '8px',
                 }}
               >
                 <div
@@ -337,83 +396,198 @@ export function SeccionClinicasGestor() {
                   <strong style={{ fontSize: '14px', color: '#0f172a' }}>
                     {cli.nombre} {cli.codigo ? `(${cli.codigo})` : ''}
                   </strong>
-                  <span
-                    style={{
-                      fontSize: '11px',
-                      fontWeight: 700,
-                      padding: '2px 8px',
-                      borderRadius: '999px',
-                      backgroundColor: habilitada ? '#dcfce7' : '#f1f5f9',
-                      color: habilitada ? '#15803d' : '#475569',
-                    }}
-                  >
-                    {habilitada ? 'Activa' : 'Inactiva'}
-                  </span>
-                </div>
 
-                <div style={{ fontSize: '12px', color: '#475569' }}>
-                  {[cli.ciudad, cli.direccion, cli.telefono ? `Tel: ${cli.telefono}` : '']
-                    .filter(Boolean)
-                    .join(' · ') || 'Sin datos adicionales'}
-                </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <span
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        padding: '2px 8px',
+                        borderRadius: '999px',
+                        backgroundColor: habilitada ? '#dcfce7' : '#f1f5f9',
+                        color: habilitada ? '#15803d' : '#475569',
+                      }}
+                    >
+                      {habilitada ? 'Activa' : 'Inactiva'}
+                    </span>
 
-                <div style={{ fontSize: '12px', color: '#475569' }}>
-                  Horario: {cli.horaInicio ?? 9}:00 – {cli.horaFin ?? 20}:00
-                </div>
-
-                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '4px' }}>
-                  <button
-                    type="button"
-                    onClick={() => marcarActiva(cli.id)}
-                    style={{
-                      padding: '5px 10px',
-                      borderRadius: '6px',
-                      border: '1px solid #0e848d',
-                      backgroundColor: esActiva ? '#0e848d' : '#ffffff',
-                      color: esActiva ? '#ffffff' : '#0e848d',
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {esActiva ? 'Seleccionada' : 'Seleccionar'}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleToggleEstado(cli.id)}
-                    style={{
-                      padding: '5px 10px',
-                      borderRadius: '6px',
-                      border: '1px solid #cbd5e1',
-                      backgroundColor: '#f8fafc',
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {habilitada ? 'Desactivar' : 'Activar'}
-                  </button>
-
-                  {clinicas.length > 1 && (
                     <button
                       type="button"
-                      onClick={() => handleEliminarClinica(cli.id)}
+                      onClick={() => (estaEditando ? cancelarEdicion() : iniciarEdicion(cli))}
+                      title="Editar clínica"
+                      aria-label={`Editar ${cli.nombre}`}
                       style={{
-                        padding: '5px 10px',
+                        padding: '3px 7px',
                         borderRadius: '6px',
-                        border: '1px solid #fecaca',
-                        backgroundColor: '#fef2f2',
-                        color: '#b91c1c',
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: estaEditando ? '#e0f2fe' : '#ffffff',
+                        color: '#0f172a',
                         fontSize: '12px',
                         fontWeight: 700,
                         cursor: 'pointer',
                       }}
                     >
-                      Eliminar
+                      ✎
                     </button>
-                  )}
+
+                    {clinicas.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleEliminarClinica(cli.id)}
+                        title="Eliminar clínica"
+                        aria-label={`Eliminar ${cli.nombre}`}
+                        style={{
+                          padding: '3px 7px',
+                          borderRadius: '6px',
+                          border: '1px solid #fecaca',
+                          backgroundColor: '#fef2f2',
+                          color: '#b91c1c',
+                          fontSize: '12px',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {estaEditando ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <input
+                      value={editNombre}
+                      onChange={(e) => setEditNombre(e.target.value)}
+                      placeholder="Nombre"
+                      style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
+                    />
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                      <input
+                        value={editCodigo}
+                        onChange={(e) => setEditCodigo(e.target.value)}
+                        placeholder="Código"
+                        style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
+                      />
+                      <input
+                        value={editCiudad}
+                        onChange={(e) => setEditCiudad(e.target.value)}
+                        placeholder="Ciudad"
+                        style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
+                      />
+                    </div>
+                    <input
+                      value={editDireccion}
+                      onChange={(e) => setEditDireccion(e.target.value)}
+                      placeholder="Dirección"
+                      style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
+                    />
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 70px 70px', gap: '6px' }}>
+                      <input
+                        value={editTelefono}
+                        onChange={(e) => setEditTelefono(e.target.value)}
+                        placeholder="Teléfono"
+                        style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
+                      />
+                      <input
+                        type="number"
+                        min={6}
+                        max={22}
+                        value={editHoraInicio}
+                        onChange={(e) => setEditHoraInicio(Number(e.target.value))}
+                        style={{ padding: '6px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
+                      />
+                      <input
+                        type="number"
+                        min={8}
+                        max={23}
+                        value={editHoraFin}
+                        onChange={(e) => setEditHoraFin(Number(e.target.value))}
+                        style={{ padding: '6px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
+                      />
+                    </div>
+                    <div style={{ display: 'flex', gap: '6px', marginTop: '2px' }}>
+                      <button
+                        type="button"
+                        onClick={() => guardarEdicion(cli.id)}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: '6px',
+                          border: 'none',
+                          backgroundColor: '#0e848d',
+                          color: '#ffffff',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Guardar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={cancelarEdicion}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: '6px',
+                          border: '1px solid #cbd5e1',
+                          backgroundColor: '#ffffff',
+                          color: '#334155',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div style={{ fontSize: '12px', color: '#475569' }}>
+                      {[cli.ciudad, cli.direccion, cli.telefono ? `Tel: ${cli.telefono}` : '']
+                        .filter(Boolean)
+                        .join(' · ') || 'Sin datos adicionales'}
+                    </div>
+
+                    <div style={{ fontSize: '12px', color: '#475569' }}>
+                      Horario: {cli.horaInicio ?? 9}:00 – {cli.horaFin ?? 20}:00
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '2px' }}>
+                      <button
+                        type="button"
+                        onClick={() => marcarActiva(cli.id)}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: '6px',
+                          border: '1px solid #0e848d',
+                          backgroundColor: esActiva ? '#0e848d' : '#ffffff',
+                          color: esActiva ? '#ffffff' : '#0e848d',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {esActiva ? 'Seleccionada' : 'Seleccionar'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleEstado(cli.id)}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: '6px',
+                          border: '1px solid #cbd5e1',
+                          backgroundColor: '#f8fafc',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {habilitada ? 'Desactivar' : 'Activar'}
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
             );
           })}
