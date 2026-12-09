@@ -12,14 +12,11 @@ export interface RegistroPiezaGrafico {
 
 type TipoPieza = 'molar' | 'premolar' | 'canino' | 'incisivo';
 
-// Orden de izquierda a derecha en pantalla (vista oclusal):
-// Superior izq en pantalla = Cuadrante 1 (18..11) | Superior der en pantalla = Cuadrante 2 (21..28)
 const ARCO_SUPERIOR = [
   '18', '17', '16', '15', '14', '13', '12', '11',
   '21', '22', '23', '24', '25', '26', '27', '28',
 ];
 
-// Inferior izq en pantalla = Cuadrante 4 (48..41) | Inferior der en pantalla = Cuadrante 3 (31..38)
 const ARCO_INFERIOR = [
   '48', '47', '46', '45', '44', '43', '42', '41',
   '31', '32', '33', '34', '35', '36', '37', '38',
@@ -55,15 +52,17 @@ function colorRelleno(valor?: 'caries' | 'obturacion'): string {
 }
 
 function calcularPosicionArco(index: number, total: number, esSuperior: boolean) {
-  // index 0..15 -> x de 30 a 790
   const t = index / Math.max(1, total - 1); // 0..1
-  const x = 36 + t * 728;
-  // Curvatura de herradura: extremos más abiertos/separados de la línea media y centro más cerca de la línea media
-  const centroDist = Math.abs(t - 0.5) * 2; // 0 en centro, 1 en extremos
+  const x = 44 + t * 712; // 44..756
+  const centroDist = Math.abs(t - 0.5) * 2; // 0 en centro (11/21/41/31), 1 en extremos (18/28/48/38)
+
+  // Superior: centro cerca de y=148, extremos suben hacia y=76 sin salirse ni pisar inferior
+  // Inferior: centro cerca de y=262, extremos bajan hacia y=334 sin salirse ni pisar superior
   const y = esSuperior
-    ? 24 + Math.pow(centroDist, 1.35) * 98
-    : 156 - Math.pow(centroDist, 1.35) * 98;
-  const rotacion = esSuperior ? (0.5 - t) * 28 : (t - 0.5) * 28;
+    ? 148 - Math.pow(centroDist, 1.25) * 72
+    : 262 + Math.pow(centroDist, 1.25) * 72;
+
+  const rotacion = esSuperior ? (0.5 - t) * 24 : (t - 0.5) * 24;
   return { x, y, rotacion };
 }
 
@@ -95,8 +94,8 @@ function PiezaOclusalSVG({
   const esImplante = estadoGeneral === 'implante';
   const esEndodoncia = estadoGeneral === 'endodoncia';
 
-  const rx = tipo === 'molar' ? 18 : tipo === 'premolar' ? 15 : 12.5;
-  const ry = tipo === 'molar' ? 16 : tipo === 'premolar' ? 14 : 11.5;
+  const rx = tipo === 'molar' ? 16 : tipo === 'premolar' ? 13.5 : 11;
+  const ry = tipo === 'molar' ? 14 : tipo === 'premolar' ? 12 : 10;
 
   const caraVestibular: CaraDental = 'V';
   const caraLingual: CaraDental = 'L';
@@ -104,19 +103,19 @@ function PiezaOclusalSVG({
   const caraIzq: CaraDental = esDerecho ? 'D' : 'M';
   const caraDer: CaraDental = esDerecho ? 'M' : 'D';
 
-  const offsetEtiquetaY = esSuperior ? -ry - 12 : ry + 20;
+  const offsetEtiquetaY = esSuperior ? -ry - 7 : ry + 15;
 
   return (
     <g
       transform={`translate(${x}, ${y}) rotate(${rotacion})`}
       onClick={() => onClickPieza(codigo)}
-      style={{ cursor: 'pointer', opacity: esAusente ? 0.55 : 1 }}
+      style={{ cursor: 'pointer', opacity: esAusente ? 0.6 : 1 }}
     >
       {seleccionada && (
         <circle
           cx={0}
           cy={0}
-          r={Math.max(rx, ry) + 5}
+          r={Math.max(rx, ry) + 4}
           fill="none"
           stroke="#0e848d"
           strokeWidth="2"
@@ -124,7 +123,6 @@ function PiezaOclusalSVG({
         />
       )}
 
-      {/* Contorno oclusal de la pieza */}
       <ellipse
         cx={0}
         cy={0}
@@ -135,9 +133,8 @@ function PiezaOclusalSVG({
         strokeWidth={esCorona ? '2.2' : '1.4'}
       />
 
-      {/* Zonas clicables internas (Vestibular arriba, Lingual abajo, Mesial/Distal lados) */}
       <path
-        d={`M ${-rx + 3} ${-ry + 4} Q 0 ${-ry - 1} ${rx - 3} ${-ry + 4} L ${rx - 6} ${-ry + 9} L ${-rx + 6} ${-ry + 9} Z`}
+        d={`M ${-rx + 3} ${-ry + 3} Q 0 ${-ry - 1} ${rx - 3} ${-ry + 3} L ${rx - 5} ${-ry + 8} L ${-rx + 5} ${-ry + 8} Z`}
         fill={colorRelleno(caras[caraVestibular])}
         stroke="none"
         onClick={(e) => {
@@ -146,7 +143,7 @@ function PiezaOclusalSVG({
         }}
       />
       <path
-        d={`M ${-rx + 6} ${ry - 9} L ${rx - 6} ${ry - 9} L ${rx - 3} ${ry - 4} Q 0 ${ry + 1} ${-rx + 3} ${ry - 4} Z`}
+        d={`M ${-rx + 5} ${ry - 8} L ${rx - 5} ${ry - 8} L ${rx - 3} ${ry - 3} Q 0 ${ry + 1} ${-rx + 3} ${ry - 3} Z`}
         fill={colorRelleno(caras[caraLingual])}
         stroke="none"
         onClick={(e) => {
@@ -156,9 +153,9 @@ function PiezaOclusalSVG({
       />
       <rect
         x={-rx + 2}
-        y={-ry + 8}
-        width={6}
-        height={Math.max(4, ry * 2 - 16)}
+        y={-ry + 7}
+        width={5}
+        height={Math.max(4, ry * 2 - 14)}
         fill={colorRelleno(caras[caraIzq])}
         onClick={(e) => {
           e.stopPropagation();
@@ -166,10 +163,10 @@ function PiezaOclusalSVG({
         }}
       />
       <rect
-        x={rx - 8}
-        y={-ry + 8}
-        width={6}
-        height={Math.max(4, ry * 2 - 16)}
+        x={rx - 7}
+        y={-ry + 7}
+        width={5}
+        height={Math.max(4, ry * 2 - 14)}
         fill={colorRelleno(caras[caraDer])}
         onClick={(e) => {
           e.stopPropagation();
@@ -177,25 +174,24 @@ function PiezaOclusalSVG({
         }}
       />
 
-      {/* Surcos anatómicos según morfología */}
       {tipo === 'molar' && (
         <g stroke="#475569" strokeWidth="1.2" fill="none" pointerEvents="none">
-          <line x1={-rx + 5} y1={0} x2={rx - 5} y2={0} />
-          <line x1={0} y1={-ry + 5} x2={0} y2={ry - 5} />
-          <line x1={-4} y1={-4} x2={4} y2={4} />
+          <line x1={-rx + 4} y1={0} x2={rx - 4} y2={0} />
+          <line x1={0} y1={-ry + 4} x2={0} y2={ry - 4} />
+          <line x1={-3.5} y1={-3.5} x2={3.5} y2={3.5} />
         </g>
       )}
       {tipo === 'premolar' && (
         <g stroke="#475569" strokeWidth="1.2" fill="none" pointerEvents="none">
-          <line x1={-rx + 5} y1={0} x2={rx - 5} y2={0} />
-          <line x1={0} y1={-5} x2={0} y2={5} />
+          <line x1={-rx + 4} y1={0} x2={rx - 4} y2={0} />
+          <line x1={0} y1={-4} x2={0} y2={4} />
         </g>
       )}
       {(tipo === 'canino' || tipo === 'incisivo') && (
         <line
-          x1={-rx + 5}
+          x1={-rx + 4}
           y1={0}
-          x2={rx - 5}
+          x2={rx - 4}
           y2={0}
           stroke="#64748b"
           strokeWidth="1.1"
@@ -203,12 +199,11 @@ function PiezaOclusalSVG({
         />
       )}
 
-      {/* Marcadores clínicos especiales */}
       {esImplante && (
         <circle
           cx={0}
           cy={0}
-          r="5"
+          r="4.5"
           fill="#ccfbf1"
           stroke="#0d9488"
           strokeWidth="1.8"
@@ -219,7 +214,7 @@ function PiezaOclusalSVG({
         <circle
           cx={0}
           cy={0}
-          r="4.5"
+          r="4"
           fill="#fef3c7"
           stroke="#d97706"
           strokeWidth="1.8"
@@ -227,13 +222,12 @@ function PiezaOclusalSVG({
         />
       )}
       {esAusente && (
-        <g stroke="#374151" strokeWidth="2.4" pointerEvents="none">
+        <g stroke="#374151" strokeWidth="2.3" pointerEvents="none">
           <line x1={-rx + 2} y1={-ry + 2} x2={rx - 2} y2={ry - 2} />
           <line x1={rx - 2} y1={-ry + 2} x2={-rx + 2} y2={ry - 2} />
         </g>
       )}
 
-      {/* Número FDI exterior */}
       <text
         x={0}
         y={offsetEtiquetaY}
@@ -352,52 +346,50 @@ export function OdontogramaFDI({
 
       <div style={{ width: '100%', overflowX: 'auto' }}>
         <svg
-          viewBox="0 0 800 360"
+          viewBox="0 0 800 410"
           style={{ width: '100%', minWidth: '640px', height: 'auto', display: 'block' }}
         >
-          {/* Encía arcada superior */}
+          {/* Encía arcada superior (centrada en los dientes superiores) */}
           <path
-            d="M 16 142 C 16 12, 784 12, 784 142 L 732 142 C 724 58, 76 58, 68 142 Z"
+            d="M 24 156 C 24 52, 776 52, 776 156 L 732 156 C 724 94, 76 94, 68 156 Z"
             fill="#f3b6c2"
-            opacity="0.75"
+            opacity="0.72"
           />
 
-          {/* Encía arcada inferior */}
+          {/* Encía arcada inferior (centrada en los dientes inferiores) */}
           <path
-            d="M 16 218 C 16 348, 784 348, 784 218 L 68 218 C 76 302, 724 302, 732 218 Z"
+            d="M 24 254 C 24 358, 776 358, 776 254 L 68 254 C 76 316, 724 316, 732 254 Z"
             fill="#f3b6c2"
-            opacity="0.75"
+            opacity="0.72"
           />
 
-          {/* Línea interarcada y línea media */}
+          {/* Línea interarcada horizontal y línea media vertical */}
           <line
-            x1="20"
-            y1="180"
-            x2="780"
-            y2="180"
+            x1="24"
+            y1="205"
+            x2="776"
+            y2="205"
             stroke="#64748b"
             strokeWidth="1.2"
             strokeDasharray="5 4"
           />
           <line
             x1="400"
-            y1="14"
+            y1="22"
             x2="400"
-            y2="346"
+            y2="388"
             stroke="#94a3b8"
             strokeWidth="1.1"
             strokeDasharray="4 4"
           />
 
-          {/* Etiquetas de lados */}
-          <text x="26" y="34" fontSize="11" fontWeight="700" fill="#475569">
+          <text x="28" y="28" fontSize="11" fontWeight="700" fill="#475569">
             DERECHA (C1 / C4)
           </text>
-          <text x="774" y="34" textAnchor="end" fontSize="11" fontWeight="700" fill="#475569">
+          <text x="772" y="28" textAnchor="end" fontSize="11" fontWeight="700" fill="#475569">
             IZQUIERDA (C2 / C3)
           </text>
 
-          {/* Piezas arcada superior */}
           {ARCO_SUPERIOR.map((codigo, idx) => {
             const pos = calcularPosicionArco(idx, ARCO_SUPERIOR.length, true);
             return (
@@ -416,7 +408,6 @@ export function OdontogramaFDI({
             );
           })}
 
-          {/* Piezas arcada inferior */}
           {ARCO_INFERIOR.map((codigo, idx) => {
             const pos = calcularPosicionArco(idx, ARCO_INFERIOR.length, false);
             return (
