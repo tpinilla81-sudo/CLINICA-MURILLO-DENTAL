@@ -10,236 +10,242 @@ export interface RegistroPiezaGrafico {
   caras?: Partial<Record<CaraDental, 'caries' | 'obturacion'>>;
 }
 
-const CUADRANTE_1 = ['18', '17', '16', '15', '14', '13', '12', '11'];
-const CUADRANTE_2 = ['21', '22', '23', '24', '25', '26', '27', '28'];
-const CUADRANTE_4 = ['48', '47', '46', '45', '44', '43', '42', '41'];
-const CUADRANTE_3 = ['31', '32', '33', '34', '35', '36', '37', '38'];
+type TipoPieza = 'molar' | 'premolar' | 'canino' | 'incisivo';
+
+// Orden de izquierda a derecha en pantalla (vista oclusal):
+// Superior izq en pantalla = Cuadrante 1 (18..11) | Superior der en pantalla = Cuadrante 2 (21..28)
+const ARCO_SUPERIOR = [
+  '18', '17', '16', '15', '14', '13', '12', '11',
+  '21', '22', '23', '24', '25', '26', '27', '28',
+];
+
+// Inferior izq en pantalla = Cuadrante 4 (48..41) | Inferior der en pantalla = Cuadrante 3 (31..38)
+const ARCO_INFERIOR = [
+  '48', '47', '46', '45', '44', '43', '42', '41',
+  '31', '32', '33', '34', '35', '36', '37', '38',
+];
 
 const HERRAMIENTAS: {
   value: EstadoPiezaDental;
   label: string;
   color: string;
   bg: string;
-  detalle: string;
 }[] = [
-  { value: 'sano', label: 'Sano / Limpiar', color: '#475569', bg: '#f1f5f9', detalle: 'Restaura pieza o cara' },
-  { value: 'caries', label: 'Caries (cara)', color: '#dc2626', bg: '#fee2e2', detalle: 'Pinta cara en rojo' },
-  { value: 'obturacion', label: 'Obturación (cara)', color: '#2563eb', bg: '#dbeafe', detalle: 'Pinta cara en azul' },
-  { value: 'corona', label: 'Corona', color: '#0284c7', bg: '#e0f2fe', detalle: 'Contorno de corona en pieza' },
-  { value: 'implante', label: 'Implante', color: '#0d9488', bg: '#ccfbf1', detalle: 'Fijación en raíz' },
-  { value: 'endodoncia', label: 'Endodoncia', color: '#d97706', bg: '#fef3c7', detalle: 'Conducto radicular' },
-  { value: 'ausente', label: 'Ausente', color: '#374151', bg: '#e5e7eb', detalle: 'Marca pieza con X' },
+  { value: 'sano', label: 'Sano / Limpiar', color: '#475569', bg: '#f1f5f9' },
+  { value: 'caries', label: 'Caries', color: '#dc2626', bg: '#fee2e2' },
+  { value: 'obturacion', label: 'Obturación', color: '#2563eb', bg: '#dbeafe' },
+  { value: 'corona', label: 'Corona', color: '#0284c7', bg: '#e0f2fe' },
+  { value: 'implante', label: 'Implante', color: '#0d9488', bg: '#ccfbf1' },
+  { value: 'endodoncia', label: 'Endodoncia', color: '#d97706', bg: '#fef3c7' },
+  { value: 'ausente', label: 'Ausente', color: '#374151', bg: '#e5e7eb' },
 ];
 
-function colorCara(valor?: 'caries' | 'obturacion'): string {
-  if (valor === 'caries') return '#ef4444';
-  if (valor === 'obturacion') return '#3b82f6';
-  return '#ffffff';
+function obtenerTipoPieza(codigo: string): TipoPieza {
+  const n = Number(codigo.slice(1));
+  if (n >= 6) return 'molar';
+  if (n >= 4) return 'premolar';
+  if (n === 3) return 'canino';
+  return 'incisivo';
 }
 
-function PiezaDentalSVG({
+function colorRelleno(valor?: 'caries' | 'obturacion'): string {
+  if (valor === 'caries') return '#ef4444';
+  if (valor === 'obturacion') return '#3b82f6';
+  return '#fffdf9';
+}
+
+function calcularPosicionArco(index: number, total: number, esSuperior: boolean) {
+  // index 0..15 -> x de 30 a 790
+  const t = index / Math.max(1, total - 1); // 0..1
+  const x = 36 + t * 728;
+  // Curvatura de herradura: extremos más abiertos/separados de la línea media y centro más cerca de la línea media
+  const centroDist = Math.abs(t - 0.5) * 2; // 0 en centro, 1 en extremos
+  const y = esSuperior
+    ? 24 + Math.pow(centroDist, 1.35) * 98
+    : 156 - Math.pow(centroDist, 1.35) * 98;
+  const rotacion = esSuperior ? (0.5 - t) * 28 : (t - 0.5) * 28;
+  return { x, y, rotacion };
+}
+
+function PiezaOclusalSVG({
   codigo,
   esSuperior,
+  x,
+  y,
+  rotacion,
   registro,
   seleccionada,
-  onClickCara,
   onClickPieza,
+  onClickCara,
 }: {
   codigo: string;
   esSuperior: boolean;
+  x: number;
+  y: number;
+  rotacion: number;
   registro: RegistroPiezaGrafico;
   seleccionada: boolean;
-  onClickCara: (codigo: string, cara: CaraDental) => void;
   onClickPieza: (codigo: string) => void;
+  onClickCara: (codigo: string, cara: CaraDental) => void;
 }) {
+  const tipo = obtenerTipoPieza(codigo);
   const { estadoGeneral, caras = {} } = registro;
   const esAusente = estadoGeneral === 'ausente';
   const esCorona = estadoGeneral === 'corona';
   const esImplante = estadoGeneral === 'implante';
   const esEndodoncia = estadoGeneral === 'endodoncia';
 
-  const caraArriba: CaraDental = esSuperior ? 'V' : 'L';
-  const caraAbajo: CaraDental = esSuperior ? 'L' : 'V';
-  const esLadoDerechoPaciente = codigo.startsWith('1') || codigo.startsWith('4');
-  const caraIzquierda: CaraDental = esLadoDerechoPaciente ? 'D' : 'M';
-  const caraDerecha: CaraDental = esLadoDerechoPaciente ? 'M' : 'D';
+  const rx = tipo === 'molar' ? 18 : tipo === 'premolar' ? 15 : 12.5;
+  const ry = tipo === 'molar' ? 16 : tipo === 'premolar' ? 14 : 11.5;
 
-  const renderRaiz = () => (
-    <svg width="44" height="26" viewBox="0 0 44 26" style={{ display: 'block' }}>
-      {esImplante ? (
-        <g transform={esSuperior ? 'translate(0,0)' : 'translate(0,26) scale(1,-1)'}>
-          <rect
-            x="17"
-            y="4"
-            width="10"
-            height="19"
-            rx="2"
-            fill="#ccfbf1"
-            stroke="#0d9488"
-            strokeWidth="1.5"
-          />
-          <line x1="15" y1="8" x2="29" y2="8" stroke="#0d9488" strokeWidth="1.6" />
-          <line x1="15" y1="12" x2="29" y2="12" stroke="#0d9488" strokeWidth="1.6" />
-          <line x1="15" y1="16" x2="29" y2="16" stroke="#0d9488" strokeWidth="1.6" />
-          <line x1="16" y1="20" x2="28" y2="20" stroke="#0d9488" strokeWidth="1.6" />
-        </g>
-      ) : (
-        <g transform={esSuperior ? 'translate(0,0)' : 'translate(0,26) scale(1,-1)'}>
-          <path
-            d="M12 25 L16 5 Q22 1 28 5 L32 25 Z"
-            fill="#f8fafc"
-            stroke="#94a3b8"
-            strokeWidth="1.3"
-          />
-          {esEndodoncia && (
-            <line
-              x1="22"
-              y1="5"
-              x2="22"
-              y2="24"
-              stroke="#d97706"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-            />
-          )}
-        </g>
+  const caraVestibular: CaraDental = 'V';
+  const caraLingual: CaraDental = 'L';
+  const esDerecho = codigo.startsWith('1') || codigo.startsWith('4');
+  const caraIzq: CaraDental = esDerecho ? 'D' : 'M';
+  const caraDer: CaraDental = esDerecho ? 'M' : 'D';
+
+  const offsetEtiquetaY = esSuperior ? -ry - 12 : ry + 20;
+
+  return (
+    <g
+      transform={`translate(${x}, ${y}) rotate(${rotacion})`}
+      onClick={() => onClickPieza(codigo)}
+      style={{ cursor: 'pointer', opacity: esAusente ? 0.55 : 1 }}
+    >
+      {seleccionada && (
+        <circle
+          cx={0}
+          cy={0}
+          r={Math.max(rx, ry) + 5}
+          fill="none"
+          stroke="#0e848d"
+          strokeWidth="2"
+          strokeDasharray="3 2"
+        />
       )}
-    </svg>
-  );
 
-  const renderCorona5Caras = () => (
-    <svg width="44" height="44" viewBox="0 0 44 44" style={{ display: 'block' }}>
-      <polygon
-        points="4,4 40,4 31,13 13,13"
-        fill={colorCara(caras[caraArriba])}
-        stroke={esCorona ? '#0284c7' : '#64748b'}
-        strokeWidth={esCorona ? '1.8' : '1.1'}
-        onClick={(e) => {
-          e.stopPropagation();
-          onClickCara(codigo, caraArriba);
-        }}
-        style={{ cursor: 'pointer' }}
+      {/* Contorno oclusal de la pieza */}
+      <ellipse
+        cx={0}
+        cy={0}
+        rx={rx}
+        ry={ry}
+        fill={colorRelleno(caras.O)}
+        stroke={esCorona ? '#0284c7' : '#334155'}
+        strokeWidth={esCorona ? '2.2' : '1.4'}
       />
-      <polygon
-        points="13,31 31,31 40,40 4,40"
-        fill={colorCara(caras[caraAbajo])}
-        stroke={esCorona ? '#0284c7' : '#64748b'}
-        strokeWidth={esCorona ? '1.8' : '1.1'}
+
+      {/* Zonas clicables internas (Vestibular arriba, Lingual abajo, Mesial/Distal lados) */}
+      <path
+        d={`M ${-rx + 3} ${-ry + 4} Q 0 ${-ry - 1} ${rx - 3} ${-ry + 4} L ${rx - 6} ${-ry + 9} L ${-rx + 6} ${-ry + 9} Z`}
+        fill={colorRelleno(caras[caraVestibular])}
+        stroke="none"
         onClick={(e) => {
           e.stopPropagation();
-          onClickCara(codigo, caraAbajo);
+          onClickCara(codigo, caraVestibular);
         }}
-        style={{ cursor: 'pointer' }}
       />
-      <polygon
-        points="4,4 13,13 13,31 4,40"
-        fill={colorCara(caras[caraIzquierda])}
-        stroke={esCorona ? '#0284c7' : '#64748b'}
-        strokeWidth={esCorona ? '1.8' : '1.1'}
+      <path
+        d={`M ${-rx + 6} ${ry - 9} L ${rx - 6} ${ry - 9} L ${rx - 3} ${ry - 4} Q 0 ${ry + 1} ${-rx + 3} ${ry - 4} Z`}
+        fill={colorRelleno(caras[caraLingual])}
+        stroke="none"
         onClick={(e) => {
           e.stopPropagation();
-          onClickCara(codigo, caraIzquierda);
+          onClickCara(codigo, caraLingual);
         }}
-        style={{ cursor: 'pointer' }}
-      />
-      <polygon
-        points="40,4 40,40 31,31 31,13"
-        fill={colorCara(caras[caraDerecha])}
-        stroke={esCorona ? '#0284c7' : '#64748b'}
-        strokeWidth={esCorona ? '1.8' : '1.1'}
-        onClick={(e) => {
-          e.stopPropagation();
-          onClickCara(codigo, caraDerecha);
-        }}
-        style={{ cursor: 'pointer' }}
       />
       <rect
-        x="13"
-        y="13"
-        width="18"
-        height="18"
-        fill={colorCara(caras.O)}
-        stroke={esCorona ? '#0284c7' : '#64748b'}
-        strokeWidth={esCorona ? '1.8' : '1.1'}
+        x={-rx + 2}
+        y={-ry + 8}
+        width={6}
+        height={Math.max(4, ry * 2 - 16)}
+        fill={colorRelleno(caras[caraIzq])}
         onClick={(e) => {
           e.stopPropagation();
-          onClickCara(codigo, 'O');
+          onClickCara(codigo, caraIzq);
         }}
-        style={{ cursor: 'pointer' }}
+      />
+      <rect
+        x={rx - 8}
+        y={-ry + 8}
+        width={6}
+        height={Math.max(4, ry * 2 - 16)}
+        fill={colorRelleno(caras[caraDer])}
+        onClick={(e) => {
+          e.stopPropagation();
+          onClickCara(codigo, caraDer);
+        }}
       />
 
-      {esCorona && (
-        <rect
-          x="2.5"
-          y="2.5"
-          width="39"
-          height="39"
-          rx="6"
-          fill="none"
-          stroke="#0284c7"
-          strokeWidth="2.6"
+      {/* Surcos anatómicos según morfología */}
+      {tipo === 'molar' && (
+        <g stroke="#475569" strokeWidth="1.2" fill="none" pointerEvents="none">
+          <line x1={-rx + 5} y1={0} x2={rx - 5} y2={0} />
+          <line x1={0} y1={-ry + 5} x2={0} y2={ry - 5} />
+          <line x1={-4} y1={-4} x2={4} y2={4} />
+        </g>
+      )}
+      {tipo === 'premolar' && (
+        <g stroke="#475569" strokeWidth="1.2" fill="none" pointerEvents="none">
+          <line x1={-rx + 5} y1={0} x2={rx - 5} y2={0} />
+          <line x1={0} y1={-5} x2={0} y2={5} />
+        </g>
+      )}
+      {(tipo === 'canino' || tipo === 'incisivo') && (
+        <line
+          x1={-rx + 5}
+          y1={0}
+          x2={rx - 5}
+          y2={0}
+          stroke="#64748b"
+          strokeWidth="1.1"
           pointerEvents="none"
         />
       )}
 
+      {/* Marcadores clínicos especiales */}
+      {esImplante && (
+        <circle
+          cx={0}
+          cy={0}
+          r="5"
+          fill="#ccfbf1"
+          stroke="#0d9488"
+          strokeWidth="1.8"
+          pointerEvents="none"
+        />
+      )}
+      {esEndodoncia && (
+        <circle
+          cx={0}
+          cy={0}
+          r="4.5"
+          fill="#fef3c7"
+          stroke="#d97706"
+          strokeWidth="1.8"
+          pointerEvents="none"
+        />
+      )}
       {esAusente && (
-        <g pointerEvents="none">
-          <line x1="4" y1="4" x2="40" y2="40" stroke="#374151" strokeWidth="3" />
-          <line x1="40" y1="4" x2="4" y2="40" stroke="#374151" strokeWidth="3" />
+        <g stroke="#374151" strokeWidth="2.4" pointerEvents="none">
+          <line x1={-rx + 2} y1={-ry + 2} x2={rx - 2} y2={ry - 2} />
+          <line x1={rx - 2} y1={-ry + 2} x2={-rx + 2} y2={ry - 2} />
         </g>
       )}
-    </svg>
-  );
 
-  return (
-    <div
-      onClick={() => onClickPieza(codigo)}
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        padding: '4px 2px',
-        borderRadius: '8px',
-        backgroundColor: seleccionada ? '#eef7f9' : '#ffffff',
-        border: seleccionada ? '1.5px solid #0e848d' : '1px solid #e2e8f0',
-        opacity: esAusente ? 0.65 : 1,
-        cursor: 'pointer',
-        userSelect: 'none',
-      }}
-      title={`Pieza ${codigo} · ${estadoGeneral}`}
-    >
-      {esSuperior ? (
-        <>
-          <span
-            style={{
-              fontSize: '11px',
-              fontWeight: 800,
-              color: '#0f172a',
-              marginBottom: '2px',
-            }}
-          >
-            {codigo}
-          </span>
-          {renderRaiz()}
-          {renderCorona5Caras()}
-        </>
-      ) : (
-        <>
-          {renderCorona5Caras()}
-          {renderRaiz()}
-          <span
-            style={{
-              fontSize: '11px',
-              fontWeight: 800,
-              color: '#0f172a',
-              marginTop: '2px',
-            }}
-          >
-            {codigo}
-          </span>
-        </>
-      )}
-    </div>
+      {/* Número FDI exterior */}
+      <text
+        x={0}
+        y={offsetEtiquetaY}
+        textAnchor="middle"
+        fontSize="11"
+        fontWeight="800"
+        fill="#0f172a"
+        pointerEvents="none"
+      >
+        {codigo}
+      </text>
+    </g>
   );
 }
 
@@ -276,44 +282,16 @@ export function OdontogramaFDI({
     }
   }
 
-  function renderArcada(izquierda: string[], derecha: string[], esSuperior: boolean) {
-    return (
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(16, minmax(48px, 1fr))',
-          gap: '4px',
-        }}
-      >
-        {[...izquierda, ...derecha].map((codigo) => {
-          const esLineaMedia = codigo === '11' || codigo === '41';
-          return (
-            <div key={codigo} style={{ marginRight: esLineaMedia ? '8px' : '0px' }}>
-              <PiezaDentalSVG
-                codigo={codigo}
-                esSuperior={esSuperior}
-                registro={obtenerRegistro(codigo)}
-                seleccionada={piezaSeleccionada === codigo}
-                onClickCara={manejarClickCara}
-                onClickPieza={onClickPieza}
-              />
-            </div>
-          );
-        })}
-      </div>
-    );
-  }
-
   return (
     <div
       style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #d6e3e7',
-        borderRadius: '12px',
+        backgroundColor: '#f7f3e8',
+        border: '1px solid #dfd7c3',
+        borderRadius: '14px',
         padding: '14px',
         display: 'flex',
         flexDirection: 'column',
-        gap: '12px',
+        gap: '10px',
       }}
     >
       <div
@@ -326,11 +304,11 @@ export function OdontogramaFDI({
         }}
       >
         <div>
-          <strong style={{ fontSize: '14px', color: '#0f172a' }}>
-            Odontograma Gráfico FDI (Anatómico · 5 caras por pieza)
+          <strong style={{ fontSize: '14px', color: '#1e293b', letterSpacing: '0.5px' }}>
+            ODONTOGRAMA DE ARCADAS · VISTA OCLUSAL (FDI)
           </strong>
-          <div style={{ fontSize: '11px', color: '#64748b' }}>
-            Haz clic en cada cara (V, L/P, M, D, O) para caries/obturación o en la raíz/pieza para corona, implante, endodoncia o ausente.
+          <div style={{ fontSize: '11px', color: '#475569' }}>
+            Haz clic en cada pieza o cara (V, L/P, M, D, O) para registrar hallazgos y sincronizar con Tetoque.
           </div>
         </div>
 
@@ -342,7 +320,6 @@ export function OdontogramaFDI({
                 key={h.value}
                 type="button"
                 onClick={() => onCambiarEstadoActivo(h.value)}
-                title={h.detalle}
                 style={{
                   padding: '5px 9px',
                   borderRadius: '7px',
@@ -373,48 +350,91 @@ export function OdontogramaFDI({
         </div>
       </div>
 
-      <div
-        style={{
-          overflowX: 'auto',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '10px',
-          paddingBottom: '4px',
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            fontSize: '11px',
-            fontWeight: 700,
-            color: '#64748b',
-          }}
+      <div style={{ width: '100%', overflowX: 'auto' }}>
+        <svg
+          viewBox="0 0 800 360"
+          style={{ width: '100%', minWidth: '640px', height: 'auto', display: 'block' }}
         >
-          <span>Cuadrante 1 · Superior Derecho (18–11)</span>
-          <span>Línea Media</span>
-          <span>Cuadrante 2 · Superior Izquierdo (21–28)</span>
-        </div>
+          {/* Encía arcada superior */}
+          <path
+            d="M 16 142 C 16 12, 784 12, 784 142 L 732 142 C 724 58, 76 58, 68 142 Z"
+            fill="#f3b6c2"
+            opacity="0.75"
+          />
 
-        {renderArcada(CUADRANTE_1, CUADRANTE_2, true)}
+          {/* Encía arcada inferior */}
+          <path
+            d="M 16 218 C 16 348, 784 348, 784 218 L 68 218 C 76 302, 724 302, 732 218 Z"
+            fill="#f3b6c2"
+            opacity="0.75"
+          />
 
-        <div style={{ height: '1px', backgroundColor: '#cbd5e1', margin: '2px 0' }} />
+          {/* Línea interarcada y línea media */}
+          <line
+            x1="20"
+            y1="180"
+            x2="780"
+            y2="180"
+            stroke="#64748b"
+            strokeWidth="1.2"
+            strokeDasharray="5 4"
+          />
+          <line
+            x1="400"
+            y1="14"
+            x2="400"
+            y2="346"
+            stroke="#94a3b8"
+            strokeWidth="1.1"
+            strokeDasharray="4 4"
+          />
 
-        {renderArcada(CUADRANTE_4, CUADRANTE_3, false)}
+          {/* Etiquetas de lados */}
+          <text x="26" y="34" fontSize="11" fontWeight="700" fill="#475569">
+            DERECHA (C1 / C4)
+          </text>
+          <text x="774" y="34" textAnchor="end" fontSize="11" fontWeight="700" fill="#475569">
+            IZQUIERDA (C2 / C3)
+          </text>
 
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            fontSize: '11px',
-            fontWeight: 700,
-            color: '#64748b',
-          }}
-        >
-          <span>Cuadrante 4 · Inferior Derecho (48–41)</span>
-          <span>Línea Media</span>
-          <span>Cuadrante 3 · Inferior Izquierdo (31–38)</span>
-        </div>
+          {/* Piezas arcada superior */}
+          {ARCO_SUPERIOR.map((codigo, idx) => {
+            const pos = calcularPosicionArco(idx, ARCO_SUPERIOR.length, true);
+            return (
+              <PiezaOclusalSVG
+                key={codigo}
+                codigo={codigo}
+                esSuperior={true}
+                x={pos.x}
+                y={pos.y}
+                rotacion={pos.rotacion}
+                registro={obtenerRegistro(codigo)}
+                seleccionada={piezaSeleccionada === codigo}
+                onClickPieza={onClickPieza}
+                onClickCara={manejarClickCara}
+              />
+            );
+          })}
+
+          {/* Piezas arcada inferior */}
+          {ARCO_INFERIOR.map((codigo, idx) => {
+            const pos = calcularPosicionArco(idx, ARCO_INFERIOR.length, false);
+            return (
+              <PiezaOclusalSVG
+                key={codigo}
+                codigo={codigo}
+                esSuperior={false}
+                x={pos.x}
+                y={pos.y}
+                rotacion={pos.rotacion}
+                registro={obtenerRegistro(codigo)}
+                seleccionada={piezaSeleccionada === codigo}
+                onClickPieza={onClickPieza}
+                onClickCara={manejarClickCara}
+              />
+            );
+          })}
+        </svg>
       </div>
     </div>
   );
