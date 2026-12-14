@@ -305,7 +305,9 @@ export async function DELETE(req: NextRequest) {
   if (!auth.ok) return auth.respuesta;
 
   try {
-    const id = new URL(req.url).searchParams.get('id')?.trim() || '';
+    const params = new URL(req.url).searchParams;
+    const id = params.get('id')?.trim() || '';
+    const modo = params.get('modo')?.trim() || '';
     if (!id) {
       return NextResponse.json(
         { ok: false, error: 'Falta el identificador de la cuenta.' },
@@ -314,11 +316,64 @@ export async function DELETE(req: NextRequest) {
     }
     if (id === auth.sesion.usuarioId) {
       return NextResponse.json(
-        { ok: false, error: 'No puedes desactivar tu propia cuenta en uso.' },
+        { ok: false, error: 'No puedes tocar tu propia cuenta en uso.' },
         { status: 400 }
       );
     }
 
+    const actual = await prisma.usuario.findUnique({ where: { id } });
+    if (!actual) {
+      return NextResponse.json(
+        { ok: false, error: 'La cuenta indicada no existe.' },
+        { status: 404 }
+      );
+    }
+
+    // BORRADO DEFINITIVO (?modo=borrar): la cuenta desaparece del listado y
+    // del login. Solo se permite si NO arrastra datos de RRHH (contratos,
+    // horarios, fichajes o vacaciones) que se borrarían en cascada con ella;
+    // esas cuentas se desactivan, no se eliminan. El rastro de auditoría y
+    // las notas/plantillas que firmó o creó SOBREVIVEN (claves a NULL).
+    if (modo === 'borrar') {
+      const [contratos, horarios, fichajes, ausencias] = await Promise.all([
+        prisma.contratoLaboral.count({ where: { usuarioId: id } }),
+        prisma.horarioTurno.count({ where: { usuarioId: id } }),
+        prisma.registroFichaje.count({ where: { usuarioId: id } }),
+        prisma.ausenciaPersonal.count({ where: { usuarioId: id } }),
+      ]);
+      if (contratos + horarios + fichajes + ausencias > 0) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              'La cuenta tiene datos asociados (contrato, horarios, fichajes o vacaciones) que se borrarían con ella: desactívala en lugar de eliminarla.',
+          },
+          { status: 409 }
+        );
+      }
+      if (actual.rol === 'ADMIN' || actual.rol === 'GERENCIA') {
+        const gestoresActivos = await prisma.usuario.count({
+          where: { rol: { in: ['ADMIN', 'GERENCIA'] }, activo: true },
+        });
+        if (gestoresActivos <= 1) {
+          return NextResponse.json(
+            { ok: false, error: 'Debe quedar al menos una cuenta de gestor activa.' },
+            { status: 409 }
+          );
+        }
+      }
+      await prisma.usuario.delete({ where: { id } });
+      await registrarEventoAuditoria(prisma, {
+        usuarioId: auth.sesion.usuarioId,
+        accion: 'USUARIO_ELIMINADO',
+        entidad: 'Usuario',
+        entidadId: id,
+        detalle: `Cuenta «${actual.nombre}» (${actual.email}) eliminada definitivamente; su rastro de auditoría se conserva.`,
+      });
+      return NextResponse.json({ ok: true, eliminada: true });
+    }
+
+    // Modo por defecto: DESACTIVAR (comportamiento de siempre).
     const desactivado = await prisma.usuario.update({
       where: { id },
       data: { activo: false },
@@ -336,7 +391,7 @@ export async function DELETE(req: NextRequest) {
   } catch (error) {
     console.error('DELETE /api/usuarios error:', error);
     return NextResponse.json(
-      { ok: false, error: 'Error al desactivar la cuenta.' },
+      { ok: false, error: 'Error al procesar la baja de la cuenta.' },
       { status: 500 }
     );
   }

@@ -277,6 +277,25 @@ export function SeccionProfesionalesGestor() {
     await cargarCuentas();
   }
 
+  async function handleBorrarCuentaDefinitivo(id: string, nombre: string) {
+    setMensaje(null);
+    const confirmado = window.confirm(
+      `¿Eliminar definitivamente la cuenta «${nombre}»?\n\nDejará de aparecer en este listado y en la pantalla de acceso. Su rastro de auditoría se conserva. Esta acción NO se puede deshacer.`
+    );
+    if (!confirmado) return;
+    const data = await api<{ ok: boolean; error?: string }>(
+      `/api/usuarios?id=${encodeURIComponent(id)}&modo=borrar`,
+      { method: 'DELETE' }
+    );
+    if (!data.ok) {
+      setMensaje(data.error || 'No se pudo eliminar la cuenta.');
+      return;
+    }
+    if (editandoId === id) setEditandoId(null);
+    setMensaje(`Cuenta «${nombre}» eliminada definitivamente.`);
+    await cargarCuentas();
+  }
+
   async function toggleClinica(cuentaId: string, cliId: string) {
     const cta = cuentas.find((c) => c.id === cuentaId);
     if (!cta) return;
@@ -733,24 +752,44 @@ export function SeccionProfesionalesGestor() {
                       </button>
                     )}
                     {!cta.activo && (
-                      <button
-                        type="button"
-                        onClick={() => void handleReactivarProfesional(cta.id)}
-                        title="Reactivar cuenta"
-                        aria-label={`Reactivar ${cta.nombre}`}
-                        style={{
-                          padding: '3px 7px',
-                          borderRadius: '6px',
-                          border: '1px solid #bbf7d0',
-                          backgroundColor: '#f0fdf4',
-                          color: '#15803d',
-                          fontSize: '12px',
-                          fontWeight: 800,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        ↺
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void handleReactivarProfesional(cta.id)}
+                          title="Reactivar cuenta"
+                          aria-label={`Reactivar ${cta.nombre}`}
+                          style={{
+                            padding: '3px 7px',
+                            borderRadius: '6px',
+                            border: '1px solid #bbf7d0',
+                            backgroundColor: '#f0fdf4',
+                            color: '#15803d',
+                            fontSize: '12px',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          ↺
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleBorrarCuentaDefinitivo(cta.id, cta.nombre)}
+                          title="Eliminar cuenta definitivamente"
+                          aria-label={`Eliminar ${cta.nombre}`}
+                          style={{
+                            padding: '3px 7px',
+                            borderRadius: '6px',
+                            border: '1px solid #fecaca',
+                            backgroundColor: '#fef2f2',
+                            color: '#b91c1c',
+                            fontSize: '12px',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Borrar
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -879,32 +918,55 @@ export function SeccionProfesionalesGestor() {
                   })}
                 </div>
 
-                <div style={{ fontSize: '11px', fontWeight: 700, color: '#334155' }}>
-                  Secciones:
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                  {SECCIONES_DISPONIBLES.map((s) => {
-                    const activa = secs.includes(s.id);
-                    return (
-                      <button
-                        key={s.id}
-                        type="button"
-                        onClick={() => void toggleSeccion(cta.id, s.id)}
-                        style={{
-                          padding: '4px 8px',
-                          borderRadius: '6px',
-                          border: activa ? '1.5px solid #0284c7' : '1px solid #cbd5e1',
-                          backgroundColor: activa ? '#e0f2fe' : '#ffffff',
-                          fontSize: '11px',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {s.titulo}
-                      </button>
-                    );
-                  })}
-                </div>
+                {cta.rol === 'GESTOR' ? (
+                  <div
+                    style={{
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      color: '#0e848d',
+                      backgroundColor: '#eef7f9',
+                      border: '1px solid #b6dce3',
+                      padding: '4px 8px',
+                      borderRadius: '6px',
+                    }}
+                  >
+                    Rol gestor: acceso siempre a TODAS las secciones de la app — no
+                    depende de estos botones.
+                  </div>
+                ) : (
+                  <>
+                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#334155' }}>
+                      Secciones:
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                      {SECCIONES_DISPONIBLES.map((s) => {
+                        const activa = secs.includes(s.id);
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => void toggleSeccion(cta.id, s.id)}
+                            style={{
+                              padding: '4px 8px',
+                              borderRadius: '6px',
+                              border: activa ? '1.5px solid #0284c7' : '1px solid #cbd5e1',
+                              backgroundColor: activa ? '#e0f2fe' : '#ffffff',
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {s.titulo}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div style={{ fontSize: '10px', color: '#64748b' }}>
+                      Los cambios se aplican al instante: la app del profesional los
+                      refleja al recargar la página, sin cerrar sesión.
+                    </div>
+                  </>
+                )}
 
                 {abiertas && (
                   <div

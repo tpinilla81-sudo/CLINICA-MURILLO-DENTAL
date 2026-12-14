@@ -101,6 +101,7 @@ export const CATALOGO_ACCIONES: Record<string, DefinicionAccion> = {
   USUARIO_CREADO: { etiqueta: 'Cuenta de profesional creada', categoria: 'administracion' },
   USUARIO_ACTUALIZADO: { etiqueta: 'Cuenta actualizada', categoria: 'administracion' },
   USUARIO_DESACTIVADO: { etiqueta: 'Cuenta desactivada', categoria: 'administracion' },
+  USUARIO_ELIMINADO: { etiqueta: 'Cuenta eliminada definitivamente', categoria: 'administracion' },
   CLINICA_CREADA: { etiqueta: 'Clínica creada', categoria: 'administracion' },
   CLINICA_ACTUALIZADA: { etiqueta: 'Clínica actualizada', categoria: 'administracion' },
   CLINICA_ELIMINADA: { etiqueta: 'Clínica eliminada', categoria: 'administracion' },

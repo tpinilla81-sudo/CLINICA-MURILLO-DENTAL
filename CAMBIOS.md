@@ -495,3 +495,16 @@ Petición del cliente: *«se genera otra sección que se llama CATÁLOGO. En ell
 - **Unidad: 146/146 tests** previos siguen OK (nada roto), TypeScript y ESLint limpios.
 - **E2E completo sobre la app corriendo** (`scripts/smoke_e2e_catalogo.py`, 29/29 OK): login → catálogo 27 del seed + crear + desactivar → inventario con entrada +50, **salida imposible rechazada**, historial de movimientos → proceso con 2 prestaciones del catálogo + 1 libre (total 145 €) → paso EN_CURSO → **REALIZADO descuenta 2 guantes del stock y deja el movimiento SALIDA con el código del proceso en el motivo** → factura 60 € con línea del catálogo → EMITIDA → PAGADA con fecha → **facturar presupuesto (55 €) sin poder duplicarlo** → `/api/catalogo` sin sesión → 401 → **las 8 acciones nuevas presentes en la auditoría**.
 - **Navegador real (Chrome)**: las 4 secciones renderizan (27 filas en catálogo, 13 artículos en inventario, 6 facturas, tarjetas de proceso con progreso), el menú lateral muestra Catálogo/Proceso/Facturación/Inventario, el selector del catálogo en Presupuestos ofrece las 27 prestaciones, **clic en «Realizada» de un paso funciona** (1/3, 33 %) y la consola queda sin errores. Capturas: `download/seccion_catalogo.png`, `seccion_inventario.png`, `seccion_facturacion.png`, `seccion_proceso.png`.
+
+---
+
+## 27. Borrado definitivo de cuentas + aclaración de permisos del gestor (14-dic-2026, noche)
+
+**Motivo.** El panel de Profesionales acumulaba cuentas inactivas de pruebas E2E («E2E22 Auditor Prueba») sin forma de eliminarlas: el botón ✕ solo desactivaba, y el flujo de verificación de auditoría dejaba una cuenta desactivada por ejecución. Además, las secciones marcadas en un profesional no aparecían en su menú hasta que volvía a iniciar sesión (la cookie congelaba los permisos 7 días), y en las tarjetas de gestor los botones de secciones inducían a error (un gestor ve siempre TODAS las secciones, no depende de los botones).
+
+**Ahora:**
+- `DELETE /api/usuarios?id=…&modo=borrar` (solo GESTOR): **elimina la cuenta definitivamente** del listado y del login. Protecciones: no la propia cuenta en uso, no el último gestor activo, y se rechaza si arrastra datos de RRHH (contratos, horarios, fichajes o vacaciones) que se borrarían en cascada — esas cuentas se desactivan. El **rastro de auditoría sobrevive** (claves a NULL, RGPD) y se registra `USUARIO_ELIMINADO` (nueva acción en el catálogo y en las etiquetas del panel).
+- Panel de Profesionales: las cuentas inactivas muestran **«Borrar»** (junto a ↺ Reactivar) con confirmación; las tarjetas de **gestor** muestran «Rol gestor: acceso siempre a TODAS las secciones» en lugar de los botones; las tarjetas de profesionales indican que los cambios de secciones se aplican al instante (sin cerrar sesión).
+- `scripts/verificar_auditoria.py`: la limpieza elimina ya sus cuentas de prueba (`modo=borrar`) en vez de desactivarlas, y arrastra los residuos de ejecuciones anteriores.
+
+**Verificación:** tsc OK; 147/147 tests; E2E local en :3100 (alta → borrado → listado sin la cuenta → evento `USUARIO_ELIMINADO` filtrable en auditoría); limpieza de residuos E2E22 en producción.
