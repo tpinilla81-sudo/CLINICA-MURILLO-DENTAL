@@ -21,6 +21,8 @@ export interface ClinicaResumen {
   activa: boolean;
   horaInicio: number;
   horaFin: number;
+  /** Horario semanal [{ dia: 0-6, tramos: [{ desde, hasta }] }] (seguido o partido, 15 min). */
+  horarioSemanal: unknown;
   profesionales: { id: string; nombre: string; especialidad?: string; color?: string }[];
   despachos: { id: string; nombre: string; tipo?: string }[];
 }

@@ -111,6 +111,10 @@ async function cargarFicha(pacienteId: string) {
         orderBy: { fechaRegistro: 'desc' },
         include: { citaControl: { select: { fechaHoraInicio: true } } },
       },
+      citas: {
+        select: { clinicaId: true },
+        distinct: ['clinicaId'],
+      },
     },
   });
 
@@ -120,7 +124,11 @@ async function cargarFicha(pacienteId: string) {
 
   return {
     id: paciente.id,
-    clinicaId: paciente.clinicaId,
+    clinicaId: paciente.clinicaId, // clínica principal
+    clinicaPrincipalId: paciente.clinicaId,
+    clinicasVisitadas: Array.from(
+      new Set(paciente.citas.map((c) => c.clinicaId).filter((id): id is string => !!id))
+    ),
     numHistoria: paciente.numHistoria,
     nombre: paciente.nombre,
     apellidos: paciente.apellidos,
@@ -156,15 +164,25 @@ async function cargarFicha(pacienteId: string) {
   };
 }
 
-/** Comprueba que un profesional tenga acceso a la clínica del paciente. */
-function tieneAccesoAClinica(
+/**
+ * Regla multiclínica: un profesional puede abrir la ficha de un paciente si la
+ * clínica PRINCIPAL del paciente es una de las suyas, o si el paciente ha sido
+ * atendido (cita) en alguna de sus clínicas. El gestor accede a todo.
+ */
+async function tieneAccesoAClinicaPaciente(
   rol: 'GESTOR' | 'PROFESIONAL',
   clinicasPermitidas: string[],
-  clinicaPaciente: string | null
-): boolean {
+  pacienteId: string,
+  clinicaPrincipal: string | null
+): Promise<boolean> {
   if (rol === 'GESTOR') return true;
-  if (!clinicaPaciente) return false;
-  return clinicasPermitidas.includes(clinicaPaciente);
+  if (clinicasPermitidas.length === 0) return false;
+  if (clinicaPrincipal && clinicasPermitidas.includes(clinicaPrincipal)) return true;
+  const atendidoEnMisClinicas = await prisma.cita.findFirst({
+    where: { pacienteId, clinicaId: { in: clinicasPermitidas } },
+    select: { id: true },
+  });
+  return !!atendidoEnMisClinicas;
 }
 
 export async function GET(
@@ -192,9 +210,18 @@ export async function GET(
       );
     }
 
-    if (!tieneAccesoAClinica(auth.sesion.rol, auth.sesion.clinicasPermitidas, ficha.clinicaId)) {
+    if (!(await tieneAccesoAClinicaPaciente(
+      auth.sesion.rol,
+      auth.sesion.clinicasPermitidas,
+      pacienteId,
+      ficha.clinicaId
+    ))) {
       return NextResponse.json(
-        { ok: false, error: 'Acceso denegado: el paciente pertenece a otra clínica.' },
+        {
+          ok: false,
+          error:
+            'Acceso denegado: este paciente no pertenece a tus clínicas ni ha sido atendido en ellas.',
+        },
         { status: 403 }
       );
     }
@@ -248,9 +275,18 @@ export async function POST(
         { status: 404 }
       );
     }
-    if (!tieneAccesoAClinica(auth.sesion.rol, auth.sesion.clinicasPermitidas, paciente.clinicaId)) {
+    if (!(await tieneAccesoAClinicaPaciente(
+      auth.sesion.rol,
+      auth.sesion.clinicasPermitidas,
+      paciente.id,
+      paciente.clinicaId
+    ))) {
       return NextResponse.json(
-        { ok: false, error: 'Acceso denegado: no puedes modificar datos de otra clínica.' },
+        {
+          ok: false,
+          error:
+            'Acceso denegado: este paciente no pertenece a tus clínicas ni ha sido atendido en ellas.',
+        },
         { status: 403 }
       );
     }
@@ -426,7 +462,12 @@ export async function POST(
   }
 }
 
-/** Marca una revisión Tetoque como resuelta / pendiente. */
+/**
+ * PATCH con dos acciones:
+ *  - { clinicaPrincipalId } → cambia la clínica PRINCIPAL del paciente
+ *    (el paciente sigue pudiendo ser atendido en cualquier clínica).
+ *  - { tetoqueId } → marca una revisión Tetoque como resuelta / pendiente.
+ */
 export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
@@ -438,11 +479,84 @@ export async function PATCH(
     const { id } = await context.params;
     const pacienteId = String(id || '').trim();
     const body = (await req.json()) as Record<string, unknown>;
-    const tetoqueId = recortar(body.tetoqueId, 60);
 
-    if (!pacienteId || !tetoqueId) {
+    if (!pacienteId) {
       return NextResponse.json(
-        { ok: false, error: 'Faltan el paciente y la revisión Tetoque.' },
+        { ok: false, error: 'Identificador de paciente no válido.' },
+        { status: 400 }
+      );
+    }
+
+    // ---- Acción: cambiar clínica principal ----
+    if (body.clinicaPrincipalId !== undefined) {
+      const nuevaPrincipalRaw = recortar(body.clinicaPrincipalId, 60);
+      const paciente = await prisma.paciente.findUnique({
+        where: { id: pacienteId },
+        select: { id: true, clinicaId: true, nombre: true, apellidos: true },
+      });
+      if (!paciente) {
+        return NextResponse.json(
+          { ok: false, error: 'Paciente no encontrado.' },
+          { status: 404 }
+        );
+      }
+
+      // Vaciar la clínica principal solo lo hace un gestor.
+      if (!nuevaPrincipalRaw && auth.sesion.rol !== 'GESTOR') {
+        return NextResponse.json(
+          { ok: false, error: 'Solo un gestor puede dejar la clínica principal vacía.' },
+          { status: 403 }
+        );
+      }
+
+      if (nuevaPrincipalRaw) {
+        const clinica = await prisma.clinica.findUnique({
+          where: { id: nuevaPrincipalRaw },
+          select: { id: true, nombre: true, activa: true },
+        });
+        if (!clinica || !clinica.activa) {
+          return NextResponse.json(
+            { ok: false, error: 'La clínica indicada no existe o no está activa.' },
+            { status: 400 }
+          );
+        }
+        if (
+          auth.sesion.rol !== 'GESTOR' &&
+          !auth.sesion.clinicasPermitidas.includes(nuevaPrincipalRaw)
+        ) {
+          return NextResponse.json(
+            { ok: false, error: 'No tienes permisos sobre la clínica indicada.' },
+            { status: 403 }
+          );
+        }
+      }
+
+      await prisma.paciente.update({
+        where: { id: pacienteId },
+        data: { clinicaId: nuevaPrincipalRaw || null },
+      });
+
+      await registrarEventoAuditoria(prisma, {
+        usuarioId: auth.sesion.usuarioId,
+        accion: 'PACIENTE_CLINICA_PRINCIPAL',
+        entidad: 'Paciente',
+        entidadId: pacienteId,
+        detalle: `Clínica principal de ${paciente.nombre} ${paciente.apellidos}: ${
+          paciente.clinicaId || '—'
+        } → ${nuevaPrincipalRaw || 'sin clínica'}.`,
+      });
+
+      return NextResponse.json({
+        ok: true,
+        clinicaPrincipalId: nuevaPrincipalRaw || null,
+      });
+    }
+
+    // ---- Acción: resolver revisión Tetoque ----
+    const tetoqueId = recortar(body.tetoqueId, 60);
+    if (!tetoqueId) {
+      return NextResponse.json(
+        { ok: false, error: 'Indica la revisión Tetoque o la nueva clínica principal.' },
         { status: 400 }
       );
     }

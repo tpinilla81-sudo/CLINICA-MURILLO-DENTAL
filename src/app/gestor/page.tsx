@@ -1,11 +1,14 @@
 'use client';
 
 import React, { Suspense, useEffect, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import SeccionAgendaCalendario from '@/components/SeccionAgendaCalendario';
 import SeccionPacientesPilar2 from '@/components/SeccionPacientesPilar2';
 import SeccionClinicasGestor from '@/components/SeccionClinicasGestor';
 import SeccionProfesionalesGestor from '@/components/SeccionProfesionalesGestor';
+import SeccionCalendarioGestor from '@/components/SeccionCalendarioGestor';
+import SeccionPlantillasGestor from '@/components/SeccionPlantillasGestor';
+import SeccionAuditoriaGestor from '@/components/SeccionAuditoriaGestor';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +18,10 @@ type SeccionGestor =
   | 'agenda'
   | 'pacientes'
   | 'presupuestos'
-  | 'operativa';
+  | 'operativa'
+  | 'calendario'
+  | 'plantillas'
+  | 'auditoria';
 
 function normalizarSeccion(raw: string | null): SeccionGestor {
   const valor = (raw || '').toLowerCase().trim();
@@ -24,12 +30,22 @@ function normalizarSeccion(raw: string | null): SeccionGestor {
   if (valor === 'pacientes' || valor === 'pilar-02' || valor === 'pilar2') return 'pacientes';
   if (valor === 'presupuestos') return 'presupuestos';
   if (valor === 'operativa') return 'operativa';
+  if (valor === 'calendario' || valor === 'festivos') return 'calendario';
+  if (valor === 'plantillas' || valor === 'consentimientos' || valor === 'plantillas-consentimientos') {
+    return 'plantillas';
+  }
+  if (valor === 'auditoria' || valor === 'accesos' || valor === 'auditoria-accesos') {
+    return 'auditoria';
+  }
   return 'clinicas';
 }
 
 function ContenidoGestorPorTab() {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const seccionUrl = normalizarSeccion(searchParams?.get('tab') || null);
+  // Paciente whose ficha opens directly when arriving from the agenda.
+  const pacienteUrl = searchParams?.get('paciente') || undefined;
   const [seccionActiva, setSeccionActiva] = useState<SeccionGestor>(seccionUrl);
 
   useEffect(() => {
@@ -40,8 +56,21 @@ function ContenidoGestorPorTab() {
     <main style={{ minHeight: '100vh', width: '100%', backgroundColor: '#f3f7f8' }}>
       {seccionActiva === 'clinicas' && <SeccionClinicasGestor />}
       {seccionActiva === 'profesionales' && <SeccionProfesionalesGestor />}
-      {seccionActiva === 'agenda' && <SeccionAgendaCalendario />}
-      {seccionActiva === 'pacientes' && <SeccionPacientesPilar2 />}
+      {seccionActiva === 'agenda' && (
+        <SeccionAgendaCalendario
+          onAbrirPaciente={(pacienteId) =>
+            router.push(
+              `/gestor?tab=pacientes&paciente=${encodeURIComponent(pacienteId)}`
+            )
+          }
+        />
+      )}
+      {seccionActiva === 'calendario' && <SeccionCalendarioGestor />}
+      {seccionActiva === 'plantillas' && <SeccionPlantillasGestor />}
+      {seccionActiva === 'auditoria' && <SeccionAuditoriaGestor />}
+      {seccionActiva === 'pacientes' && (
+        <SeccionPacientesPilar2 pacienteInicialId={pacienteUrl} />
+      )}
       {seccionActiva === 'presupuestos' && (
         <div style={{ padding: '24px' }}>
           <div

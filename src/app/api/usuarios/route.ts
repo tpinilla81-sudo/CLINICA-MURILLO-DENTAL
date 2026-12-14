@@ -25,6 +25,7 @@ interface CuentaUI {
   clinicasPermitidas: string[];
   seccionesPermitidas: string[];
   email: string;
+  telefono?: string;
 }
 
 function rolAppDeBd(rolBd: string): RolApp {
@@ -40,6 +41,7 @@ function aCuentaUI(u: {
   nombre: string;
   apellidos: string;
   email: string;
+  telefono: string | null;
   rol: string;
   activo: boolean;
   passwordHash: string | null;
@@ -57,6 +59,7 @@ function aCuentaUI(u: {
     clinicasPermitidas: u.clinicasPermitidas,
     seccionesPermitidas: u.seccionesPermitidas,
     email: u.email,
+    telefono: u.telefono || undefined,
   };
 }
 
@@ -223,6 +226,31 @@ export async function PATCH(req: NextRequest) {
     }
     if (typeof body.especialidadOrCargo === 'string') {
       datos.especialidad = body.especialidadOrCargo.trim() || null;
+    }
+    if ('telefono' in body) {
+      datos.telefono = normalizarTexto(body.telefono) || null;
+    }
+    if ('email' in body) {
+      const nuevoEmail = normalizarTexto(body.email).toLowerCase();
+      if (!nuevoEmail) {
+        return NextResponse.json(
+          { ok: false, error: 'El correo de acceso no puede quedar vacío.' },
+          { status: 400 }
+        );
+      }
+      if (nuevoEmail !== actual.email) {
+        const enUso = await prisma.usuario.findUnique({
+          where: { email: nuevoEmail },
+          select: { id: true },
+        });
+        if (enUso && enUso.id !== id) {
+          return NextResponse.json(
+            { ok: false, error: 'Ese correo ya lo usa otra cuenta.' },
+            { status: 409 }
+          );
+        }
+        datos.email = nuevoEmail;
+      }
     }
     if (body.rol === 'GESTOR' || body.rol === 'PROFESIONAL') {
       datos.rol = rolBdDeApp(body.rol);

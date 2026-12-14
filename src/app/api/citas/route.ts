@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { EstadoCita, EstadoRecordatorio, Prisma } from '@prisma/client';
+import { EstadoCita, EstadoRecordatorio, EstadoSesionConsentimiento, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { autorizarPeticionApi } from '@/lib/autorizacionApi';
 import { registrarEventoAuditoria } from '@/lib/auditoria';
@@ -60,7 +60,7 @@ function dependenciasReglas(): DependenciasReglas {
     leerAusenciasDoctor: async (doctorId) =>
       prisma.ausenciaPersonal.findMany({
         where: { usuarioId: doctorId, estado: 'APROBADA' },
-        select: { id: true, usuarioId: true, fechaInicio: true, fechaFin: true, estado: true },
+        select: { id: true, usuarioId: true, tipo: true, fechaInicio: true, fechaFin: true, estado: true },
       }),
     leerCitasDeSillon: (sillonId, desde, hasta, excluirCitaId) =>
       prisma.cita.findMany({
@@ -102,6 +102,14 @@ const incluirCita = Prisma.validator<Prisma.CitaInclude>()({
   recordatoriosWa: {
     select: { id: true, estado: true, tipoEnvio: true, mensajeEnviado: true },
     orderBy: { programadoPara: 'desc' },
+  },
+  // Tanda de consentimientos viva lanzada desde la agenda para esta visita
+  // (para pintar el chip con el código en la tarjeta de la cita).
+  consentimientos: {
+    where: {
+      estado: { in: [EstadoSesionConsentimiento.PENDIENTE, EstadoSesionConsentimiento.EN_CURSO] },
+    },
+    select: { codigo: true },
   },
 });
 
@@ -158,6 +166,7 @@ function citaARespuesta(
       tipoEnvio: r.tipoEnvio,
     })),
     enlaceWhatsapp,
+    tandaConsentimientos: cita.consentimientos[0]?.codigo || null,
   };
 }
 
@@ -321,17 +330,58 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Reglas de negocio (cierres, ausencias aprobadas, solapes).
+    // Festivo (nacional o local de la clínica): se permite crear la cita, pero
+    // solo tras confirmación expresa — la agenda pregunta y el usuario acepta.
+    const aceptaFestivo = body.aceptaFestivo === true;
+    if (!aceptaFestivo) {
+      const diaCita = inicioDelDia(fechaHoraInicio);
+      const diaSiguiente = new Date(diaCita.getTime() + 24 * 60 * 60 * 1000);
+      const festivo = await prisma.festivo.findFirst({
+        where: {
+          fecha: { gte: diaCita, lt: diaSiguiente },
+          OR: [{ clinicaId: null }, { clinicaId }],
+        },
+        include: { clinica: { select: { nombre: true } } },
+      });
+      if (festivo) {
+        const descripcion =
+          festivo.tipo === 'NACIONAL'
+            ? 'festivo nacional'
+            : `festivo local de ${festivo.clinica?.nombre || 'la clínica'}`;
+        return NextResponse.json(
+          {
+            ok: false,
+            requiereConfirmacion: 'FESTIVO',
+            error:
+              `El ${fechaLocal(fechaHoraInicio)} es ${descripcion}` +
+              `${festivo.nombre ? ` «${festivo.nombre}»` : ''}. ` +
+              'Confirma si quieres crear la cita de todos modos.',
+          },
+          { status: 409 }
+        );
+      }
+    }
+
+    // Reglas de negocio (cierres, ausencias aprobadas, solapes). Las
+    // ausencias aprobadas del profesional se salvan con aceptaAusenciaDoctor
+    // (confirmación expresa del usuario en la agenda).
     const validacion = await validarDisponibilidadCita(dependenciasReglas(), {
       fechaHoraInicio,
       duracionMinutos,
       clinicaId,
       doctorId,
       sillonId,
+      aceptaAusenciaDoctor: body.aceptaAusenciaDoctor === true,
     });
     if (!validacion.permitida) {
       return NextResponse.json(
-        { ok: false, error: validacion.motivoBloqueo },
+        {
+          ok: false,
+          error: validacion.motivoBloqueo,
+          ...(validacion.requiereConfirmacion
+            ? { requiereConfirmacion: validacion.requiereConfirmacion }
+            : {}),
+        },
         { status: 409 }
       );
     }
@@ -386,7 +436,11 @@ export async function POST(req: NextRequest) {
       accion: 'CITA_CREADA',
       entidad: 'Cita',
       entidadId: cita.id,
-      detalle: `Cita para ${paciente.nombre} el ${fechaLocal(fechaHoraInicio)} ${horaLocal(fechaHoraInicio)} (${motivo})${decision.crear ? '' : ` · Sin recordatorio: ${decision.motivo}`}`,
+      detalle: `Cita para ${paciente.nombre} el ${fechaLocal(fechaHoraInicio)} ${horaLocal(fechaHoraInicio)} (${motivo})${
+        decision.crear ? '' : ` · Sin recordatorio: ${decision.motivo}`
+      }${aceptaFestivo ? ' · Creada en día festivo (confirmada)' : ''}${
+        body.aceptaAusenciaDoctor === true ? ' · Profesional en ausencia (confirmada)' : ''
+      }`,
     });
 
     const citaConRecordatorio = await prisma.cita.findUnique({
@@ -445,7 +499,7 @@ export async function PATCH(req: NextRequest) {
 
     const citaActual = await prisma.cita.findUnique({
       where: { id },
-      select: { id: true, clinicaId: true, estado: true },
+      select: { id: true, clinicaId: true, estado: true, lineaPresupuestoId: true },
     });
     if (!citaActual) {
       return NextResponse.json(
@@ -490,6 +544,15 @@ export async function PATCH(req: NextRequest) {
       data: datos,
       include: incluirCita,
     });
+
+    // Flujo Agenda → Facturación: al completar una cita traspasada de un
+    // presupuesto, su línea queda marcada como realizada.
+    if (datos.estado === 'COMPLETADA' && citaActual.lineaPresupuestoId) {
+      await prisma.lineaPresupuesto.updateMany({
+        where: { id: citaActual.lineaPresupuestoId },
+        data: { realizado: true },
+      });
+    }
 
     await registrarEventoAuditoria(prisma, {
       usuarioId: auth.sesion.usuarioId,

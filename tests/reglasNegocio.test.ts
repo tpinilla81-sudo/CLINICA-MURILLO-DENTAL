@@ -26,7 +26,7 @@ function cierre(overrides: Partial<CierreRango> = {}): CierreRango {
 
 function depsFijas(opciones: {
   cierres?: CierreRango[];
-  ausencias?: { estado: string; fechaInicio: Date; fechaFin: Date }[];
+  ausencias?: { estado: string; tipo?: string; fechaInicio: Date; fechaFin: Date }[];
   citasSillon?: TramoOcupado[];
   citasDoctor?: TramoOcupado[];
 } = {}): DependenciasReglas {
@@ -36,6 +36,7 @@ function depsFijas(opciones: {
       (opciones.ausencias ?? []).map((a, i) => ({
         id: `a-${i}`,
         usuarioId: 'doc-1',
+        tipo: a.tipo,
         fechaInicio: a.fechaInicio,
         fechaFin: a.fechaFin,
         estado: a.estado,
@@ -142,6 +143,57 @@ describe('reglas de negocio de agenda', () => {
     );
 
     expect(resultado.permitida).toBe(true);
+  });
+
+  it('permite la cita en ausencia aprobada si el usuario la confirma (aceptaAusenciaDoctor)', async () => {
+    const resultado = await validarDisponibilidadCita(
+      depsFijas({
+        ausencias: [
+          {
+            estado: 'APROBADA',
+            tipo: 'VACACIONES',
+            fechaInicio: new Date('2026-08-10T00:00:00'),
+            fechaFin: new Date('2026-08-20T00:00:00'),
+          },
+        ],
+      }),
+      {
+        fechaHoraInicio: new Date('2026-08-15T10:00:00'),
+        duracionMinutos: 30,
+        clinicaId: 'clinica-zgm',
+        doctorId: 'doc-1',
+        sillonId: 's-1',
+        aceptaAusenciaDoctor: true,
+      }
+    );
+
+    expect(resultado.permitida).toBe(true);
+  });
+
+  it('marca la ausencia aprobada como bloqueo salvable con confirmación', async () => {
+    const resultado = await validarDisponibilidadCita(
+      depsFijas({
+        ausencias: [
+          {
+            estado: 'APROBADA',
+            tipo: 'VACACIONES',
+            fechaInicio: new Date('2026-08-10T00:00:00'),
+            fechaFin: new Date('2026-08-20T00:00:00'),
+          },
+        ],
+      }),
+      {
+        fechaHoraInicio: new Date('2026-08-15T10:00:00'),
+        duracionMinutos: 30,
+        clinicaId: 'clinica-zgm',
+        doctorId: 'doc-1',
+        sillonId: 's-1',
+      }
+    );
+
+    expect(resultado.permitida).toBe(false);
+    expect(resultado.requiereConfirmacion).toBe('AUSENCIA_DOCTOR');
+    expect(resultado.motivoBloqueo).toContain('ausencia aprobada');
   });
 
   it('bloquea el solapamiento en el mismo sillón', async () => {

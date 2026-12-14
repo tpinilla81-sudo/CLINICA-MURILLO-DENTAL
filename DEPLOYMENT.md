@@ -25,6 +25,8 @@ Es el entorno para ir configurando, construyendo y probando con el cliente mient
 | `SESSION_SECRET` | Un secreto largo aleatorio: `openssl rand -base64 32` |
 | `ADMIN_PASSWORD` | Contraseña inicial del gestor (solo necesaria la primera vez para el seed) |
 | `TZ` | `Europe/Madrid` |
+| `CRON_SECRET` | Secreto aleatorio (`openssl rand -base64 32`). Vercel lo inyecta automáticamente en la cabecera `Authorization: Bearer …` cuando ejecuta el cron diario de recordatorios (`vercel.json` → `/api/cron/recordatorios`). También se acepta como `?clave=…` |
+| `WHATSAPP_TOKEN` y `WHATSAPP_PHONE_NUMBER_ID` | **Opcionales.** Credenciales de la API oficial de WhatsApp Cloud (cuenta Business de Meta). Con ellas los recordatorios de cita se envían solos cada mañana; sin ellas el cron los deja preparados en cola y recepción los manda con un clic (enlace `wa.me`) |
 
 ### 3. Migraciones y datos iniciales (una sola vez, desde tu equipo)
 
@@ -36,6 +38,12 @@ npx prisma db seed          # crea las 3 clínicas y la cuenta «Gestor General�
 ```
 
 > El seed es **idempotente**: puedes relanzarlo sin miedo. Las cuentas del resto del equipo se crean desde la app (`/gestor?tab=profesionales`).
+
+> **Migraciones automáticas en Vercel:** el proyecto tiene configurado como *build command*
+> `bash scripts/vercel-build.sh`. En cada despliegue de **producción** ejecuta `prisma migrate deploy`
+> antes de compilar, usando la conexión **directa** de Neon (derivada de la `DATABASE_URL` pooled
+> quitando `-pooler` del host, con reintento vía pooler). Los despliegues de *preview* no migran.
+> Con esto ya no hace falta aplicar las migraciones a mano: cada push a `main` deja la BD al día.
 
 ### 4. Traspaso de datos del prototipo (opcional)
 

@@ -21,6 +21,10 @@ const RUTA_A_SECCION: Record<string, string> = {
   '/clinicas': 'clinicas',
   '/profesionales': 'clinicas',
   '/gestor': 'clinicas',
+  '/catalogo': 'catalogo',
+  '/inventario': 'inventario',
+  '/facturacion': 'facturacion',
+  '/proceso': 'proceso',
   '/inicio-profesional': 'agenda',
 };
 
@@ -30,6 +34,10 @@ const SECCION_A_RUTA: Record<string, { href: string; label: string }> = {
   presupuestos: { href: '/presupuestos', label: 'Presupuestos' },
   operativa: { href: '/operativa', label: 'Operativa' },
   clinicas: { href: '/gestor?tab=clinicas', label: 'Clínicas' },
+  catalogo: { href: '/catalogo', label: 'Catálogo' },
+  inventario: { href: '/inventario', label: 'Inventario' },
+  facturacion: { href: '/facturacion', label: 'Facturación' },
+  proceso: { href: '/proceso', label: 'Proceso' },
 };
 
 const BRAND = {

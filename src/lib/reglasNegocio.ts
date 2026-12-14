@@ -28,6 +28,7 @@ export interface CierreRango {
 export interface AusenciaRango {
   id: string;
   usuarioId: string;
+  tipo?: string;
   fechaInicio: Date;
   fechaFin: Date;
   estado: string;
@@ -62,11 +63,15 @@ export interface InputValidarCita {
   doctorId: string | null;
   sillonId: string | null;
   excluirCitaId?: string | null;
+  /** El usuario confirmó expresamente citar al profesional en su ausencia. */
+  aceptaAusenciaDoctor?: boolean;
 }
 
 export interface ResultadoDisponibilidad {
   permitida: boolean;
   motivoBloqueo?: string;
+  /** Bloqueo salvable con confirmación explícita del usuario (ausencias). */
+  requiereConfirmacion?: 'AUSENCIA_DOCTOR';
 }
 
 const ESTADOS_QUE_LIBERAN_SITIO: EstadoCita[] = ['CANCELADA', 'NO_PRESENTADO'];
@@ -105,6 +110,25 @@ function cierreAfectaClinica(cierre: CierreRango, clinicaId: string | null): boo
   return cierre.clinicaId === null || cierre.clinicaId === clinicaId;
 }
 
+/** Etiqueta legible del tipo de ausencia (VACACIONES, BAJA_MEDICA, ...). */
+function aEtiquetaTipo(tipo?: string): string {
+  const mapa: Record<string, string> = {
+    VACACIONES: 'vacaciones',
+    BAJA_MEDICA: 'baja médica',
+    ASUNTO_PROPIO: 'asunto propio',
+    FORMACION: 'formación',
+  };
+  if (!tipo) return 'ausencia';
+  return mapa[tipo] || tipo.toLowerCase().replace(/_/g, ' ');
+}
+
+/** dd/mm/aaaa local, para mensajes de bloqueo. */
+function formatearFechaCorta(d: Date): string {
+  const dia = String(d.getDate()).padStart(2, '0');
+  const mes = String(d.getMonth() + 1).padStart(2, '0');
+  return `${dia}/${mes}/${d.getFullYear()}`;
+}
+
 /**
  * REGLA 1 + 2 + 4: valida si una cita puede agendarse.
  */
@@ -137,17 +161,22 @@ export async function validarDisponibilidadCita(
     };
   }
 
-  // Regla 2: ausencia aprobada del doctor
-  if (input.doctorId) {
+  // Regla 2: ausencia aprobada del doctor. Puede salvarse si el usuario la
+  // confirma expresamente (la agenda pregunta y el usuario acepta).
+  if (input.doctorId && !input.aceptaAusenciaDoctor) {
     const ausencias = await deps.leerAusenciasDoctor(input.doctorId);
     const ausenciaActiva = ausencias.find(
       (a) => a.estado === 'APROBADA' && diaEnRango(inicio, a.fechaInicio, a.fechaFin)
     );
     if (ausenciaActiva) {
+      const etiquetaTipo = aEtiquetaTipo(ausenciaActiva.tipo);
       return {
         permitida: false,
         motivoBloqueo:
-          'El profesional asignado tiene una ausencia aprobada en esas fechas.',
+          `El profesional tiene una ausencia aprobada (${etiquetaTipo}) del ` +
+          `${formatearFechaCorta(ausenciaActiva.fechaInicio)} al ${formatearFechaCorta(ausenciaActiva.fechaFin)}. ` +
+          'Confirma si quieres citarle de todos modos.',
+        requiereConfirmacion: 'AUSENCIA_DOCTOR',
       };
     }
   }
@@ -237,12 +266,18 @@ export function estadoLiberaSitio(estado: EstadoCita): boolean {
   return ESTADOS_QUE_LIBERAN_SITIO.includes(estado);
 }
 
-/** Construye un enlace wa.me listo para que recepción pulse y envíe. */
-export function construirEnlaceWaMe(telefono: string, mensaje: string): string | null {
+/** Normaliza un teléfono español a dígitos con prefijo +34 (para WhatsApp). */
+export function normalizarTelefonoWa(telefono: string): string | null {
   const digitos = telefono.replace(/[^0-9]/g, '');
   if (digitos.length < 8) return null;
-  const conPrefijo = digitos.startsWith('34') ? digitos : `34${digitos}`;
-  return `https://wa.me/${conPrefijo}?text=${encodeURIComponent(mensaje)}`;
+  return digitos.startsWith('34') ? digitos : `34${digitos}`;
+}
+
+/** Construye un enlace wa.me listo para que recepción pulse y envíe. */
+export function construirEnlaceWaMe(telefono: string, mensaje: string): string | null {
+  const normalizado = normalizarTelefonoWa(telefono);
+  if (!normalizado) return null;
+  return `https://wa.me/${normalizado}?text=${encodeURIComponent(mensaje)}`;
 }
 
 /** Plantilla del recordatorio de la clínica. */

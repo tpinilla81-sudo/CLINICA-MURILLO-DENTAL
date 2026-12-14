@@ -14,9 +14,10 @@ export default function HomePage() {
   const [entrando, setEntrando] = useState<boolean>(false);
   const [cuentas, setCuentas] = useState<CuentaLogin[]>([]);
 
-  // Listado de cuentas activas (solo nombre y si tiene contraseña), para que
-  // cada miembro del equipo pulse la suya. Era parte del login original de la
-  // clínica; ahora viene de la base de datos vía /api/auth/cuentas.
+  // Listado de cuentas activas (solo nombre y si tiene contraseña) para el
+  // desplegable de Usuario. Era parte del login original de la clínica;
+  // ahora viene de la base de datos vía /api/auth/cuentas.
+  const cuentaElegida = cuentas.find((c) => c.nombre === usuario);
   useEffect(() => {
     let vivo = true;
     fetch('/api/auth/cuentas')
@@ -174,94 +175,76 @@ export default function HomePage() {
             style={{ fontSize: '13px', fontWeight: 700, color: '#1f2937' }}
           >
             Usuario
-            <input
-              id="usuario-input"
-              name="usuario"
-              type="text"
-              required
-              autoComplete="username"
-              value={usuario}
-              onChange={(e) => setUsuario(e.target.value)}
-              placeholder="Ej. Gestor General"
-              style={{
-                width: '100%',
-                height: '42px',
-                marginTop: '6px',
-                padding: '0 12px',
-                fontSize: '14px',
-                color: '#1f2937',
-                backgroundColor: '#ffffff',
-                border: '1px solid #9ca3af',
-                borderRadius: '8px',
-              }}
-            />
+            {cuentas.length > 0 ? (
+              <select
+                id="usuario-input"
+                name="usuario"
+                required
+                autoComplete="username"
+                value={usuario}
+                onChange={(e) => {
+                  setUsuario(e.target.value);
+                  setErrorPass(null);
+                }}
+                style={{
+                  width: '100%',
+                  height: '42px',
+                  marginTop: '6px',
+                  padding: '0 12px',
+                  fontSize: '14px',
+                  color: usuario ? '#1f2937' : '#6b7280',
+                  backgroundColor: '#ffffff',
+                  border: '1px solid #9ca3af',
+                  borderRadius: '8px',
+                }}
+              >
+                <option value="">Selecciona tu cuenta...</option>
+                {cuentas.map((c) => (
+                  <option key={c.nombre} value={c.nombre}>
+                    {c.nombre}
+                    {c.sinPassword ? ' · sin contraseña' : ''}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                id="usuario-input"
+                name="usuario"
+                type="text"
+                required
+                autoComplete="username"
+                value={usuario}
+                onChange={(e) => setUsuario(e.target.value)}
+                placeholder="Ej. Gestor General"
+                style={{
+                  width: '100%',
+                  height: '42px',
+                  marginTop: '6px',
+                  padding: '0 12px',
+                  fontSize: '14px',
+                  color: '#1f2937',
+                  backgroundColor: '#ffffff',
+                  border: '1px solid #9ca3af',
+                  borderRadius: '8px',
+                }}
+              />
+            )}
           </label>
 
-          {cuentas.length > 0 && (
-            <div>
-              <div
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  letterSpacing: '1px',
-                  color: '#6b878e',
-                  textTransform: 'uppercase',
-                  marginBottom: '8px',
-                }}
-              >
-                Cuentas activas — pulsa la tuya
-              </div>
-              <ul
-                style={{
-                  listStyle: 'none',
-                  margin: 0,
-                  padding: 0,
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  gap: '8px',
-                }}
-              >
-                {cuentas.map((c) => (
-                  <li key={c.nombre}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUsuario(c.nombre);
-                        setErrorPass(null);
-                      }}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        padding: '7px 12px',
-                        fontSize: '13px',
-                        fontWeight: 600,
-                        color: usuario === c.nombre ? '#ffffff' : '#0e848d',
-                        backgroundColor: usuario === c.nombre ? '#0a7e86' : '#eef7f9',
-                        border: `1px solid ${usuario === c.nombre ? '#0a7e86' : '#cde2e7'}`,
-                        borderRadius: '999px',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {c.nombre}
-                      {c.sinPassword && (
-                        <span
-                          style={{
-                            fontSize: '10px',
-                            fontWeight: 700,
-                            padding: '1px 6px',
-                            borderRadius: '6px',
-                            backgroundColor: usuario === c.nombre ? 'rgba(255,255,255,0.25)' : '#fef3c7',
-                            color: usuario === c.nombre ? '#ffffff' : '#92400e',
-                          }}
-                        >
-                          sin contraseña
-                        </span>
-                      )}
-                    </button>
-                  </li>
-                ))}
-              </ul>
+          {cuentaElegida?.sinPassword && (
+            <div
+              style={{
+                backgroundColor: '#fffbeb',
+                border: '1px solid #fde68a',
+                color: '#92400e',
+                borderRadius: '8px',
+                padding: '10px 12px',
+                fontSize: '13px',
+                fontWeight: 500,
+              }}
+            >
+              Esta cuenta aún no tiene contraseña: el gestor debe asignársela
+              desde Profesionales.
             </div>
           )}
 

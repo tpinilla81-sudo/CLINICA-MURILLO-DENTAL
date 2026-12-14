@@ -21,6 +21,10 @@ const SECCIONES_BASE: { id: string; titulo: string }[] = [
 export default function InicioProfesionalPage() {
   const { sesion } = useSesion();
   const [seccionActiva, setSeccionActiva] = useState<string>('agenda');
+  // Paciente abierto desde el botón «Ficha» de una cita de la agenda.
+  const [pacienteDesdeAgenda, setPacienteDesdeAgenda] = useState<string | undefined>(
+    undefined
+  );
 
   const permitidas: string[] = useMemo(
     () => sesion?.seccionesPermitidas || ['agenda', 'pacientes'],
@@ -105,8 +109,21 @@ export default function InicioProfesionalPage() {
       </header>
 
       <main>
-        {seccionActiva === 'agenda' && <SeccionAgendaCalendario />}
-        {seccionActiva === 'pacientes' && <SeccionPacientesPilar2 />}
+        {seccionActiva === 'agenda' && (
+          <SeccionAgendaCalendario
+            onAbrirPaciente={(pacienteId) => {
+              if (permitidas.includes('pacientes')) {
+                setPacienteDesdeAgenda(pacienteId);
+                setSeccionActiva('pacientes');
+              } else {
+                window.location.assign(`/pacientes/${pacienteId}`);
+              }
+            }}
+          />
+        )}
+        {seccionActiva === 'pacientes' && (
+          <SeccionPacientesPilar2 pacienteInicialId={pacienteDesdeAgenda} />
+        )}
         {seccionActiva !== 'agenda' && seccionActiva !== 'pacientes' && (
           <div style={{ padding: '24px' }}>
             <div

@@ -6,6 +6,8 @@ import OdontogramaFDI, {
   EstadoPiezaDental,
   RegistroPiezaGrafico,
 } from '@/components/OdontogramaFDI';
+import PestanaConsentimientos from '@/components/PestanaConsentimientos';
+import ModalEditarPaciente from '@/components/ModalEditarPaciente';
 import { useClinicaActiva } from '@/hooks/useClinicaActiva';
 import { useSesion } from '@/hooks/useSesion';
 
@@ -15,19 +17,28 @@ import { useSesion } from '@/hooks/useSesion';
  * /api/pacientes/[id]/clinica con odontograma, notas y Tetoque reales).
  */
 
-interface PacienteUI {
+export interface PacienteUI {
   id: string;
   nombre: string;
   apellidos: string;
   telefono: string;
+  telefonoFijo?: string;
+  email?: string;
   dni?: string;
   clinicaId?: string;
+  clinicaPrincipalId?: string;
+  clinicasVisitadas?: string[];
   alergias?: string;
   medicacion?: string;
   consentimientoFirmado: boolean;
   fechaAlta: string;
   numHistoria?: string;
   aceptaWhatsapp: boolean;
+  fechaNacimiento?: string;
+  direccion?: string;
+  poblacion?: string;
+  tutorNombre?: string;
+  tutorDni?: string;
 }
 
 interface NotaClinicaUI {
@@ -51,6 +62,9 @@ interface SeguimientoTetoqueUI {
 }
 
 interface FichaClinica {
+  clinicaId?: string | null;
+  clinicaPrincipalId?: string | null;
+  clinicasVisitadas?: string[];
   odontograma: {
     piezas: Record<string, EstadoPiezaDental>;
     graficos: Record<string, RegistroPiezaGrafico>;
@@ -85,23 +99,43 @@ export function SeccionPacientesPilar2({
 
   const [pacientes, setPacientes] = useState<PacienteUI[]>([]);
   const [busqueda, setBusqueda] = useState('');
+  // Paciente cuya ficha está abierta ('' = vista de padrón: alta + listado)
   const [pacienteSelId, setPacienteSelId] = useState<string>(pacienteInicialId || '');
-  const [soloClinicaActiva, setSoloClinicaActiva] = useState<boolean>(false);
   const [ficha, setFicha] = useState<FichaClinica | null>(null);
+
+  // Filtros del listado del padrón (se combinan con la búsqueda del servidor)
+  const [filtroClinicaId, setFiltroClinicaId] = useState<string>('todas');
+  const [ambitoClinica, setAmbitoClinica] = useState<'todos' | 'principal' | 'atendidos'>(
+    'todos'
+  );
+  const [orden, setOrden] = useState<'apellidos' | 'nombre' | 'alta'>('apellidos');
 
   // Alta en padrón
   const [nombre, setNombre] = useState('');
   const [apellidos, setApellidos] = useState('');
   const [telefono, setTelefono] = useState('');
+  const [telefonoFijo, setTelefonoFijo] = useState('');
+  const [emailPaciente, setEmailPaciente] = useState('');
+  const [aceptaWhatsappAlta, setAceptaWhatsappAlta] = useState(true);
   const [dni, setDni] = useState('');
   const [alergias, setAlergias] = useState('');
   const [medicacion, setMedicacion] = useState('');
   const [consentimientoFirmado, setConsentimientoFirmado] = useState(true);
+  const [clinicaPrincipalAlta, setClinicaPrincipalAlta] = useState<string>('');
   const [aviso, setAviso] = useState<string | null>(null);
 
   const [estadoPiezaActiva, setEstadoPiezaActiva] = useState<EstadoPiezaDental>('caries');
   const [piezaTetoque, setPiezaTetoque] = useState('16');
   const [guardandoOdonto, setGuardandoOdonto] = useState(false);
+
+  // Edición de contacto del paciente seleccionado (ficha)
+  const [contacto, setContacto] = useState({
+    telefono: '',
+    telefonoFijo: '',
+    email: '',
+    aceptaWhatsapp: true,
+  });
+  const [guardandoContacto, setGuardandoContacto] = useState(false);
 
   // Tetoque
   const [tratamientoTetoque, setTratamientoTetoque] = useState('Corona / Prótesis');
@@ -115,22 +149,34 @@ export function SeccionPacientesPilar2({
   const [motivoNota, setMotivoNota] = useState('Consulta clínica');
   const [textoNota, setTextoNota] = useState('');
 
+  // Edición (lápiz ✎) y borrado (×) del paciente del padrón
+  const [pacienteEditId, setPacienteEditId] = useState<string | null>(null);
+  const [borrandoPaciente, setBorrandoPaciente] = useState(false);
+
+  const esGestor = sesion?.rol === 'GESTOR';
+  const pacienteEdit = useMemo(
+    () => pacientes.find((p) => p.id === pacienteEditId) || null,
+    [pacientes, pacienteEditId]
+  );
+
   const cargarPacientes = useCallback(async () => {
     try {
+      const params = new URLSearchParams();
+      if (busqueda.trim()) params.set('q', busqueda.trim());
+      if (filtroClinicaId !== 'todas') {
+        params.set('clinicaId', filtroClinicaId);
+        params.set('ambito', ambitoClinica);
+      }
       const data = await api<{ ok: boolean; pacientes?: PacienteUI[] }>(
-        `/api/pacientes?q=${encodeURIComponent(busqueda.trim())}`
+        `/api/pacientes?${params.toString()}`
       );
       if (data.ok && data.pacientes) {
         setPacientes(data.pacientes);
-        setPacienteSelId((prev) => {
-          if (prev && data.pacientes?.some((p) => p.id === prev)) return prev;
-          return data.pacientes?.[0]?.id || '';
-        });
       }
     } catch {
       // mantener listado actual
     }
-  }, [busqueda]);
+  }, [busqueda, filtroClinicaId, ambitoClinica]);
 
   const cargarFicha = useCallback(async (pacienteId: string) => {
     if (!pacienteId) {
@@ -148,6 +194,8 @@ export function SeccionPacientesPilar2({
       }>(`/api/pacientes/${pacienteId}/clinica`);
       if (data.ok && data.ficha) {
         setFicha({
+          clinicaPrincipalId: data.ficha.clinicaPrincipalId ?? data.ficha.clinicaId,
+          clinicasVisitadas: data.ficha.clinicasVisitadas || [],
           odontograma: data.ficha.odontograma,
           notasClinicas: data.ficha.notasClinicas,
           revisionesTetoque: data.ficha.revisionesTetoque,
@@ -169,22 +217,73 @@ export function SeccionPacientesPilar2({
     void cargarFicha(pacienteSelId);
   }, [pacienteSelId, cargarFicha]);
 
-  const pacientesFiltrados = useMemo(() => {
-    return pacientes.filter((p) => {
-      if (soloClinicaActiva && p.clinicaId && p.clinicaId !== clinicaActivaId) {
-        return false;
-      }
-      return true;
-    });
-  }, [pacientes, soloClinicaActiva, clinicaActivaId]);
+  // Si llega un paciente concreto (botón «Ficha» de la agenda, enlace
+  // /pacientes/[id]…), su expediente se abre directamente.
+  useEffect(() => {
+    if (pacienteInicialId) setPacienteSelId(pacienteInicialId);
+  }, [pacienteInicialId]);
+
+  const pacientesOrdenados = useMemo(() => {
+    const lista = [...pacientes];
+    if (orden === 'nombre') {
+      lista.sort((a, b) =>
+        `${a.nombre} ${a.apellidos}`.localeCompare(`${b.nombre} ${b.apellidos}`, 'es')
+      );
+    } else if (orden === 'alta') {
+      lista.sort((a, b) => (b.fechaAlta || '').localeCompare(a.fechaAlta || ''));
+    } else {
+      lista.sort((a, b) =>
+        `${a.apellidos} ${a.nombre}`.localeCompare(`${b.apellidos} ${b.nombre}`, 'es')
+      );
+    }
+    return lista;
+  }, [pacientes, orden]);
 
   const pacienteActual = useMemo(
     () => pacientes.find((p) => p.id === pacienteSelId) || null,
     [pacientes, pacienteSelId]
   );
 
+  // El formulario de contacto siempre refleja los datos del paciente abierto
+  useEffect(() => {
+    if (pacienteActual) {
+      setContacto({
+        telefono: pacienteActual.telefono || '',
+        telefonoFijo: pacienteActual.telefonoFijo || '',
+        email: pacienteActual.email || '',
+        aceptaWhatsapp: pacienteActual.aceptaWhatsapp,
+      });
+    }
+  }, [pacienteActual]);
+
   function cambiarClinica(nextId: string) {
     seleccionarClinica(nextId);
+  }
+
+  function nombreClinica(id: string): string {
+    return clinicas.find((c) => c.id === id)?.nombre || '—';
+  }
+
+  function codigosClinicas(ids: string[]): string {
+    return ids
+      .map((id) => clinicas.find((c) => c.id === id)?.codigo || id)
+      .join(', ');
+  }
+
+  async function cambiarClinicaPrincipal(pacienteId: string, nuevaPrincipal: string) {
+    const data = await api<{ ok: boolean; error?: string }>(
+      `/api/pacientes/${pacienteId}/clinica`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ clinicaPrincipalId: nuevaPrincipal }),
+      }
+    );
+    if (!data.ok) {
+      setAviso(data.error || 'No se pudo cambiar la clínica principal.');
+      return;
+    }
+    setAviso(`Clínica principal actualizada a «${nombreClinica(nuevaPrincipal)}».`);
+    await Promise.all([cargarPacientes(), cargarFicha(pacienteId)]);
   }
 
   async function handleAltaPaciente(e: React.FormEvent) {
@@ -203,8 +302,11 @@ export function SeccionPacientesPilar2({
           nombre: nombre.trim(),
           apellidos: apellidos.trim(),
           telefono: telefono.trim(),
+          telefonoFijo: telefonoFijo.trim(),
+          email: emailPaciente.trim(),
+          aceptaWhatsapp: aceptaWhatsappAlta,
           dni: dni.trim(),
-          clinicaId: clinicaActivaId,
+          clinicaId: clinicaPrincipalAlta || clinicaActivaId,
           alergias: alergias.trim(),
           medicacion: medicacion.trim(),
           consentimientoFirmado,
@@ -220,13 +322,81 @@ export function SeccionPacientesPilar2({
     setNombre('');
     setApellidos('');
     setTelefono('');
+    setTelefonoFijo('');
+    setEmailPaciente('');
+    setAceptaWhatsappAlta(true);
     setDni('');
     setAlergias('');
     setMedicacion('');
     setConsentimientoFirmado(true);
-    setAviso(`Paciente registrado en padrón con nº de historia ${data.paciente?.numHistoria || '—'}.`);
+    setAviso(`Paciente registrado en padrón con nº de historia ${data.paciente?.numHistoria || '—'}. Se abre su expediente.`);
+    // Limpiar la búsqueda para que el nuevo paciente siempre aparezca y su
+    // expediente se abra sin depender del filtro que hubiera activo.
+    setBusqueda('');
     await cargarPacientes();
     if (data.paciente?.id) setPacienteSelId(data.paciente.id);
+  }
+
+  async function guardarContacto() {
+    if (!pacienteActual) return;
+    if (!contacto.telefono.trim()) {
+      setAviso('El móvil/WhatsApp del paciente no puede quedar vacío.');
+      return;
+    }
+    setGuardandoContacto(true);
+    try {
+      const data = await api<{ ok: boolean; error?: string }>(
+        `/api/pacientes/${pacienteActual.id}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            telefono: contacto.telefono.trim(),
+            telefonoFijo: contacto.telefonoFijo.trim(),
+            email: contacto.email.trim(),
+            aceptaWhatsapp: contacto.aceptaWhatsapp,
+          }),
+        }
+      );
+      setAviso(
+        data.ok
+          ? `Contacto de ${pacienteActual.nombre} actualizado.`
+          : data.error || 'No se pudo actualizar el contacto.'
+      );
+      if (data.ok) await cargarPacientes();
+    } finally {
+      setGuardandoContacto(false);
+    }
+  }
+
+  // Borrado del padrón (solo GESTOR, sin historial real).
+  async function eliminarPaciente(p: PacienteUI) {
+    const confirmado = window.confirm(
+      `¿Eliminar a ${p.nombre} ${p.apellidos} del padrón?\n\nSolo se puede borrar a pacientes sin historial real (sin citas completadas, cobros, presupuestos o notas clínicas).\nEsta acción no se puede deshacer.`
+    );
+    if (!confirmado || borrandoPaciente) return;
+    setBorrandoPaciente(true);
+    try {
+      const data = await api<{ ok: boolean; error?: string }>(`/api/pacientes/${p.id}`, {
+        method: 'DELETE',
+      });
+      if (!data.ok) {
+        setAviso(data.error || 'No se pudo eliminar al paciente.');
+        return;
+      }
+      setAviso(`${p.nombre} ${p.apellidos} eliminado del padrón.`);
+      if (pacienteSelId === p.id) setPacienteSelId('');
+      await cargarPacientes();
+    } finally {
+      setBorrandoPaciente(false);
+    }
+  }
+
+  function abrirFicha(pacienteId: string) {
+    setPacienteSelId(pacienteId);
+  }
+
+  function volverAlPadron() {
+    setPacienteSelId('');
   }
 
   async function registrarOdontograma(
@@ -397,7 +567,7 @@ export function SeccionPacientesPilar2({
             SECCIÓN PACIENTES · PILAR 02 (HISTORIA CLÍNICA, ODONTOGRAMA GRÁFICO &amp; TETOQUE)
           </div>
           <div style={{ fontSize: '13px', color: '#475569' }}>
-            Padrón de pacientes y expediente clínico del Pilar 02 ({clinicaActiva?.nombre || ''}).
+            Alta de pacientes, padrón con filtros de búsqueda y expediente clínico del Pilar 02 ({clinicaActiva?.nombre || ''}).
           </div>
         </div>
 
@@ -433,6 +603,8 @@ export function SeccionPacientesPilar2({
         </div>
       )}
 
+      {!pacienteActual && (
+        <>
       <div
         style={{
           backgroundColor: '#ffffff',
@@ -463,9 +635,22 @@ export function SeccionPacientesPilar2({
             style={inputStyle}
           />
           <input
-            placeholder="Teléfono *"
+            placeholder="Móvil · WhatsApp *"
             value={telefono}
             onChange={(e) => setTelefono(e.target.value)}
+            style={inputStyle}
+            title="Móvil del paciente: es el número que usan los recordatorios automáticos de WhatsApp"
+          />
+          <input
+            placeholder="Teléfono fijo"
+            value={telefonoFijo}
+            onChange={(e) => setTelefonoFijo(e.target.value)}
+            style={inputStyle}
+          />
+          <input
+            placeholder="Email"
+            value={emailPaciente}
+            onChange={(e) => setEmailPaciente(e.target.value)}
             style={inputStyle}
           />
           <input
@@ -486,6 +671,20 @@ export function SeccionPacientesPilar2({
             onChange={(e) => setMedicacion(e.target.value)}
             style={inputStyle}
           />
+          <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', fontWeight: 700 }}>
+            Clínica principal
+            <select
+              value={clinicaPrincipalAlta || clinicaActivaId}
+              onChange={(e) => setClinicaPrincipalAlta(e.target.value)}
+              style={{ ...inputStyle, fontWeight: 400 }}
+            >
+              {clinicas.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.nombre}
+                </option>
+              ))}
+            </select>
+          </label>
           <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
             <input
               type="checkbox"
@@ -493,6 +692,24 @@ export function SeccionPacientesPilar2({
               onChange={(e) => setConsentimientoFirmado(e.target.checked)}
             />
             Consentimiento clínico
+          </label>
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              fontSize: '12px',
+              color: '#15803d',
+              fontWeight: 700,
+            }}
+            title="Los recordatorios automáticos de cita se envían a este número por WhatsApp"
+          >
+            <input
+              type="checkbox"
+              checked={aceptaWhatsappAlta}
+              onChange={(e) => setAceptaWhatsappAlta(e.target.checked)}
+            />
+            Acepta recordatorios por WhatsApp
           </label>
           <button
             type="submit"
@@ -511,63 +728,370 @@ export function SeccionPacientesPilar2({
         </form>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 310px) 1fr', gap: '16px', alignItems: 'start' }}>
-        <div
-          style={{
-            backgroundColor: '#ffffff',
-            border: '1px solid #d6e3e7',
-            borderRadius: '12px',
-            padding: '14px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '8px',
-          }}
-        >
-          <input
-            placeholder="Buscar paciente..."
-            value={busqueda}
-            onChange={(e) => setBusqueda(e.target.value)}
-            style={inputStyle}
-          />
-          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#475569' }}>
-            <input
-              type="checkbox"
-              checked={soloClinicaActiva}
-              onChange={(e) => setSoloClinicaActiva(e.target.checked)}
-            />
-            Solo clínica activa
-          </label>
+          {/* LISTADO DEL PADRÓN CON FILTROS DE BÚSQUEDA */}
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              border: '1px solid #d6e3e7',
+              borderRadius: '12px',
+              padding: '16px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '8px',
+              }}
+            >
+              <h2 style={{ margin: 0, fontSize: '17px' }}>Listado de pacientes</h2>
+              <span style={{ fontSize: '12px', color: '#475569', fontWeight: 700 }}>
+                {pacientesOrdenados.length}{' '}
+                {pacientesOrdenados.length === 1 ? 'paciente' : 'pacientes'}
+              </span>
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                gap: '8px',
+                alignItems: 'end',
+              }}
+            >
+              <label
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '3px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  color: '#475569',
+                }}
+              >
+                Buscar
+                <input
+                  placeholder="Nombre, móvil, DNI, nº historia, email..."
+                  value={busqueda}
+                  onChange={(e) => setBusqueda(e.target.value)}
+                  style={{ ...inputStyle, fontWeight: 400 }}
+                />
+              </label>
+              <label
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '3px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  color: '#475569',
+                }}
+              >
+                Clínica
+                <select
+                  value={filtroClinicaId}
+                  onChange={(e) => setFiltroClinicaId(e.target.value)}
+                  style={{ ...inputStyle, fontWeight: 400 }}
+                >
+                  <option value="todas">Todas las clínicas</option>
+                  {clinicaActiva && (
+                    <option value={clinicaActivaId}>
+                      Clínica activa ({clinicaActiva.codigo || clinicaActiva.nombre})
+                    </option>
+                  )}
+                  {clinicas.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.nombre}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '3px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  color: '#475569',
+                }}
+                title="Cuando filtras por clínica: principal, atendidos o ambos"
+              >
+                Ámbito
+                <select
+                  value={ambitoClinica}
+                  onChange={(e) =>
+                    setAmbitoClinica(e.target.value as 'todos' | 'principal' | 'atendidos')
+                  }
+                  disabled={filtroClinicaId === 'todas'}
+                  style={{ ...inputStyle, fontWeight: 400 }}
+                >
+                  <option value="todos">Principal o atendidos</option>
+                  <option value="principal">Solo clínica principal</option>
+                  <option value="atendidos">Solo atendidos en ella</option>
+                </select>
+              </label>
+              <label
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '3px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  color: '#475569',
+                }}
+              >
+                Orden
+                <select
+                  value={orden}
+                  onChange={(e) => setOrden(e.target.value as 'apellidos' | 'nombre' | 'alta')}
+                  style={{ ...inputStyle, fontWeight: 400 }}
+                >
+                  <option value="apellidos">Apellidos A-Z</option>
+                  <option value="nombre">Nombre A-Z</option>
+                  <option value="alta">Alta más reciente</option>
+                </select>
+              </label>
+            </div>
+
+            <div style={{ fontSize: '11px', color: '#64748b' }}>
+              Pincha en un paciente o en su botón «Entrar» para abrir sus datos, historial,
+              consentimientos y odontograma. Con el lápiz corriges sus datos y con la X lo
+              eliminas del padrón.
+            </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            {pacientesFiltrados.map((p) => {
-              const sel = p.id === pacienteSelId;
+            {pacientesOrdenados.length === 0 && (
+              <div
+                style={{
+                  padding: '14px',
+                  borderRadius: '8px',
+                  border: '1px dashed #cbd5e1',
+                  backgroundColor: '#f8fafc',
+                  color: '#64748b',
+                  fontSize: '13px',
+                  textAlign: 'center',
+                }}
+              >
+                No hay pacientes que coincidan con la búsqueda o los filtros.
+              </div>
+            )}
+            {pacientesOrdenados.map((p) => {
               return (
-                <button
+                <div
                   key={p.id}
-                  type="button"
-                  onClick={() => setPacienteSelId(p.id)}
                   style={{
-                    textAlign: 'left',
-                    padding: '8px 10px',
+                    display: 'flex',
+                    gap: '8px',
+                    alignItems: 'center',
                     borderRadius: '8px',
-                    border: sel ? '1.5px solid #0e848d' : '1px solid #e2e8f0',
-                    backgroundColor: sel ? '#eef7f9' : '#ffffff',
-                    cursor: 'pointer',
-                    fontSize: '13px',
+                    border: '1px solid #e2e8f0',
+                    backgroundColor: '#ffffff',
+                    padding: '8px 8px 8px 10px',
                   }}
                 >
-                  <strong>
-                    {p.nombre} {p.apellidos}
-                  </strong>
-                  <div style={{ fontSize: '12px', color: '#475569' }}>
-                    Tel: {p.telefono}{p.numHistoria ? ` · ${p.numHistoria}` : ''}
+                  <button
+                    type="button"
+                    onClick={() => abrirFicha(p.id)}
+                    title="Entrar: abrir la ficha completa del paciente"
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      textAlign: 'left',
+                      border: 'none',
+                      backgroundColor: 'transparent',
+                      cursor: 'pointer',
+                      fontSize: '13px',
+                      padding: '2px 2px',
+                    }}
+                  >
+                    <strong>
+                      {p.nombre} {p.apellidos}
+                    </strong>
+                    <div style={{ fontSize: '12px', color: '#475569', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px' }}>
+                      <span>
+                        Móvil: <strong>{p.telefono}</strong>
+                        {p.aceptaWhatsapp ? (
+                          <span
+                            title="Acepta recordatorios automáticos por WhatsApp"
+                            style={{
+                              backgroundColor: '#25D366',
+                              color: '#ffffff',
+                              borderRadius: '4px',
+                              padding: '0 4px',
+                              fontSize: '9px',
+                              fontWeight: 800,
+                              marginLeft: '3px',
+                            }}
+                          >
+                            WA
+                          </span>
+                        ) : null}
+                      </span>
+                      {p.telefonoFijo ? <span>· Fijo: {p.telefonoFijo}</span> : null}
+                      {p.numHistoria ? <span>· {p.numHistoria}</span> : null}
+                      {p.dni ? <span>· DNI: {p.dni}</span> : null}
+                      {p.email ? <span>· {p.email}</span> : null}
+                    </div>
+                    <div style={{ fontSize: '11px', marginTop: '2px', display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                      <span
+                        style={{
+                          backgroundColor: '#eef2ff',
+                          color: '#3730a3',
+                          borderRadius: '5px',
+                          padding: '1px 5px',
+                          fontWeight: 700,
+                        }}
+                      >
+                        Principal: {p.clinicaPrincipalId ? nombreClinica(p.clinicaPrincipalId) : '—'}
+                      </span>
+                      {(p.clinicasVisitadas || []).length > 0 && (
+                        <span
+                          style={{
+                            backgroundColor: '#f0fdfa',
+                            color: '#0f766e',
+                            borderRadius: '5px',
+                            padding: '1px 5px',
+                            fontWeight: 700,
+                          }}
+                        >
+                          Atendido en: {codigosClinicas(p.clinicasVisitadas || [])}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                  <div
+                    style={{
+                      display: 'flex',
+                      gap: '4px',
+                      justifyContent: 'center',
+                      alignItems: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => abrirFicha(p.id)}
+                      title="Entrar en la ficha del paciente (datos, historial, consentimientos...)"
+                      aria-label={`Entrar en la ficha de ${p.nombre} ${p.apellidos}`}
+                      style={{
+                        height: '27px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '4px',
+                        padding: '0 8px',
+                        borderRadius: '6px',
+                        border: '1px solid #0e848d',
+                        backgroundColor: '#0e848d',
+                        color: '#ffffff',
+                        fontSize: '11px',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        viewBox="0 0 24 24"
+                        width="13"
+                        height="13"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+                        <path d="M10 17l5-5-5-5" />
+                        <path d="M15 12H3" />
+                      </svg>
+                      Entrar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPacienteEditId(p.id)}
+                      title="Editar los datos de este paciente"
+                      aria-label={`Editar ${p.nombre} ${p.apellidos}`}
+                      style={{
+                        width: '27px',
+                        height: '25px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        borderRadius: '6px',
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: '#ffffff',
+                        color: '#0e848d',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        viewBox="0 0 24 24"
+                        width="13"
+                        height="13"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" />
+                      </svg>
+                    </button>
+                    {esGestor && (
+                      <button
+                        type="button"
+                        onClick={() => void eliminarPaciente(p)}
+                        disabled={borrandoPaciente}
+                        title="Eliminar a este paciente del padrón (solo sin historial real)"
+                        aria-label={`Eliminar ${p.nombre} ${p.apellidos}`}
+                        style={{
+                          width: '27px',
+                          height: '25px',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          borderRadius: '6px',
+                          border: '1px solid #fecaca',
+                          backgroundColor: '#ffffff',
+                          color: '#b91c1c',
+                          cursor: borrandoPaciente ? 'wait' : 'pointer',
+                          opacity: borrandoPaciente ? 0.5 : 1,
+                        }}
+                      >
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          viewBox="0 0 24 24"
+                          width="13"
+                          height="13"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.4"
+                          strokeLinecap="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M18 6 6 18M6 6l12 12" />
+                        </svg>
+                      </button>
+                    )}
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>
         </div>
+        </>
+      )}
 
+      {pacienteActual && (
         <div
           style={{
             backgroundColor: '#ffffff',
@@ -579,13 +1103,40 @@ export function SeccionPacientesPilar2({
             gap: '14px',
           }}
         >
-          {!pacienteActual ? (
-            <div style={{ fontSize: '14px', color: '#64748b' }}>
-              Selecciona un paciente del padrón para abrir su Pilar 02.
-            </div>
-          ) : (
             <>
               <div>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: '10px',
+                    marginBottom: '4px',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={volverAlPadron}
+                    title="Volver al listado de pacientes con filtros"
+                    style={{
+                      padding: '7px 12px',
+                      borderRadius: '8px',
+                      border: '1px solid #cbd5e1',
+                      backgroundColor: '#ffffff',
+                      color: '#0e848d',
+                      fontWeight: 700,
+                      fontSize: '12px',
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                    }}
+                  >
+                    ← Volver al listado
+                  </button>
+                  <span style={{ fontSize: '11px', color: '#64748b' }}>
+                    Ficha abierta: contacto, consentimientos, odontograma, Tetoque y notas
+                    clínicas.
+                  </span>
+                </div>
                 <h2 style={{ margin: 0, fontSize: '18px' }}>
                   Expediente Pilar 02 · {pacienteActual.nombre} {pacienteActual.apellidos}
                 </h2>
@@ -594,8 +1145,163 @@ export function SeccionPacientesPilar2({
                   <strong>{pacienteActual.medicacion || 'Ninguna'}</strong> · Consentimiento:{' '}
                   <strong>{pacienteActual.consentimientoFirmado ? 'Firmado' : 'Pendiente'}</strong>
                 </div>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: '8px',
+                    marginTop: '6px',
+                    fontSize: '12px',
+                    color: '#475569',
+                  }}
+                >
+                  <span>
+                    Clínica principal:{' '}
+                    <strong>
+                      {ficha?.clinicaPrincipalId
+                        ? nombreClinica(ficha.clinicaPrincipalId)
+                        : pacienteActual.clinicaPrincipalId
+                          ? nombreClinica(pacienteActual.clinicaPrincipalId)
+                          : '—'}
+                    </strong>
+                  </span>
+                  {sesion?.rol === 'GESTOR' ? (
+                    <select
+                      value={ficha?.clinicaPrincipalId || ''}
+                      onChange={(e) =>
+                        void cambiarClinicaPrincipal(pacienteActual.id, e.target.value)
+                      }
+                      style={{
+                        padding: '4px 6px',
+                        borderRadius: '6px',
+                        border: '1px solid #cbd5e1',
+                        fontSize: '12px',
+                      }}
+                      title="Cambiar la clínica principal del paciente"
+                    >
+                      <option value="">— Sin clínica principal —</option>
+                      {clinicas.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.nombre}
+                        </option>
+                      ))}
+                    </select>
+                  ) : null}
+                  {(ficha?.clinicasVisitadas || []).length > 0 && (
+                    <span
+                      style={{
+                        backgroundColor: '#f0fdfa',
+                        color: '#0f766e',
+                        borderRadius: '5px',
+                        padding: '2px 6px',
+                        fontWeight: 700,
+                      }}
+                    >
+                      Atendido en: {codigosClinicas(ficha?.clinicasVisitadas || [])}
+                    </span>
+                  )}
+                </div>
               </div>
 
+              {/* Datos de contacto: móvil/WhatsApp, fijo, email y permiso de recordatorios */}
+              <div
+                style={{
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '10px',
+                  padding: '10px 12px',
+                  backgroundColor: '#f8fafc',
+                }}
+              >
+                <div style={{ fontWeight: 700, fontSize: '12px', marginBottom: '8px', color: '#0f172a' }}>
+                  Datos de contacto
+                </div>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                    gap: '8px',
+                    alignItems: 'end',
+                  }}
+                >
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '11px', color: '#475569' }}>
+                    Móvil · WhatsApp
+                    <input
+                      value={contacto.telefono}
+                      onChange={(e) => setContacto((c) => ({ ...c, telefono: e.target.value }))}
+                      style={inputStyle}
+                      title="Número al que se envían los recordatorios automáticos de cita"
+                    />
+                  </label>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '11px', color: '#475569' }}>
+                    Teléfono fijo
+                    <input
+                      value={contacto.telefonoFijo}
+                      onChange={(e) => setContacto((c) => ({ ...c, telefonoFijo: e.target.value }))}
+                      style={inputStyle}
+                    />
+                  </label>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '11px', color: '#475569' }}>
+                    Email
+                    <input
+                      value={contacto.email}
+                      onChange={(e) => setContacto((c) => ({ ...c, email: e.target.value }))}
+                      style={inputStyle}
+                    />
+                  </label>
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      fontSize: '12px',
+                      color: '#15803d',
+                      fontWeight: 700,
+                    }}
+                    title="Desmárcalo si el paciente no quiere recordatorios por WhatsApp"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={contacto.aceptaWhatsapp}
+                      onChange={(e) => setContacto((c) => ({ ...c, aceptaWhatsapp: e.target.checked }))}
+                    />
+                    Acepta recordatorios por WhatsApp
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void guardarContacto()}
+                    disabled={guardandoContacto}
+                    style={{
+                      padding: '8px 12px',
+                      borderRadius: '8px',
+                      border: 'none',
+                      backgroundColor: '#0e848d',
+                      color: '#ffffff',
+                      fontWeight: 700,
+                      cursor: guardandoContacto ? 'wait' : 'pointer',
+                      opacity: guardandoContacto ? 0.6 : 1,
+                    }}
+                  >
+                    {guardandoContacto ? 'Guardando…' : 'Guardar contacto'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Consentimientos informados: historial + preparar tanda para la tablet */}
+              <PestanaConsentimientos
+                paciente={{
+                  id: pacienteActual.id,
+                  nombre: pacienteActual.nombre,
+                  apellidos: pacienteActual.apellidos,
+                  fechaNacimiento: pacienteActual.fechaNacimiento,
+                  direccion: pacienteActual.direccion,
+                  poblacion: pacienteActual.poblacion,
+                  tutorNombre: pacienteActual.tutorNombre,
+                  tutorDni: pacienteActual.tutorDni,
+                }}
+                clinicaId={clinicaActivaId}
+                onAviso={setAviso}
+              />
               <OdontogramaFDI
                 piezas={piezasActuales}
                 registrosGraficos={registrosGraficosActuales}
@@ -802,9 +1508,22 @@ export function SeccionPacientesPilar2({
                 </form>
               </div>
             </>
-          )}
         </div>
-      </div>
+      )}
+
+      {/* Modal de edición de paciente (lápiz ✎ del padrón) */}
+      {pacienteEdit && (
+        <ModalEditarPaciente
+          paciente={pacienteEdit}
+          onCerrar={() => setPacienteEditId(null)}
+          onGuardado={(mensaje) => {
+            setPacienteEditId(null);
+            setAviso(mensaje);
+            void cargarPacientes();
+            if (pacienteEditId) void cargarFicha(pacienteEditId);
+          }}
+        />
+      )}
     </div>
   );
 }

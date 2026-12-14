@@ -1,14 +1,28 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useClinicaActiva } from '@/hooks/useClinicaActiva';
+import { horarioDeDia, dentroDeHorario } from '@/lib/horario';
+import ModalPrepararConsentimientos from '@/components/ModalPrepararConsentimientos';
 
 /**
  * Agenda (Pilar 01). Misma rejilla semanal que siempre, con datos reales de
  * /api/citas (PostgreSQL). Se añade el formulario «Nueva cita» — antes las
  * citas se precargaban en localStorage, así que sin él la agenda quedaría
  * vacía para siempre — y el cambio de estado con verificación en servidor.
+ * Los días marcados como festivo (nacionales + locales de la clínica activa,
+ * gestionados en Calendario) se resaltan en la cabecera y las celdas; el
+ * horario semanal de la clínica tiñe las horas fuera de jornada.
  */
+
+interface FestivoAgenda {
+  id: string;
+  fecha: string;
+  tipo: 'NACIONAL' | 'LOCAL';
+  nombre: string;
+  clinicaNombre: string | null;
+}
 
 const ESTADOS_CITA: { id: string; etiqueta: string; bg: string; border: string; text: string }[] = [
   { id: 'PROGRAMADA', etiqueta: 'Programada', bg: '#e0f2fe', border: '#7dd3fc', text: '#0369a1' },
@@ -39,6 +53,8 @@ interface CitaAgenda {
   paciente: { id: string; nombre: string; apellidos: string; telefonoMovil: string; aceptaWhatsapp: boolean };
   doctor: { id: string; nombre: string } | null;
   sillon: { id: string; nombre: string } | null;
+  // Código de la tanda de consentimientos viva lanzada para esta visita.
+  tandaConsentimientos?: string | null;
 }
 
 interface PacienteOpcion {
@@ -46,6 +62,24 @@ interface PacienteOpcion {
   nombre: string;
   apellidos: string;
   telefono: string;
+}
+
+interface AusenciaAgenda {
+  id: string;
+  usuarioId: string;
+  usuarioNombre: string;
+  tipo: string;
+  tipoEtiqueta: string;
+  fechaInicio: string; // YYYY-MM-DD
+  fechaFin: string; // YYYY-MM-DD
+  estado: string;
+  motivo: string | null;
+}
+
+interface ConfirmacionCita {
+  tipo: 'FESTIVO' | 'AUSENCIA_DOCTOR';
+  titulo: string;
+  mensaje: string;
 }
 
 function formatearFechaISO(date: Date): string {
@@ -94,11 +128,27 @@ const inputStyle: React.CSSProperties = {
   backgroundColor: '#ffffff',
 };
 
-export function SeccionAgendaCalendario() {
+export function SeccionAgendaCalendario({
+  onAbrirPaciente,
+}: {
+  /**
+   * Abre la ficha de un paciente al pinchar en el botón «Ficha» de su cita.
+   * Si el panel lo gestiona cambia de sección en caliente; si no, se navega
+   * a la página /pacientes/[id].
+   */
+  onAbrirPaciente?: (pacienteId: string) => void;
+}) {
+  const router = useRouter();
   const { clinicas, clinicaActiva, clinicaActivaId, seleccionarClinica } =
     useClinicaActiva();
 
+  function abrirFichaDesdeCita(pacienteId: string) {
+    if (onAbrirPaciente) onAbrirPaciente(pacienteId);
+    else router.push(`/pacientes/${pacienteId}`);
+  }
+
   const [citas, setCitas] = useState<CitaAgenda[]>([]);
+  const [festivos, setFestivos] = useState<FestivoAgenda[]>([]);
   const [fechaSeleccionada, setFechaSeleccionada] = useState<string>(() =>
     formatearFechaISO(new Date())
   );
@@ -107,12 +157,42 @@ export function SeccionAgendaCalendario() {
   const [filtroGabinete, setFiltroGabinete] = useState<string>('ALL');
   const [filtroEstado, setFiltroEstado] = useState<string>('ALL');
   const [aviso, setAviso] = useState<string | null>(null);
+  const [ausencias, setAusencias] = useState<AusenciaAgenda[]>([]);
+  const [confirmacion, setConfirmacion] = useState<ConfirmacionCita | null>(null);
+
+  // Confirmaciones ya aceptadas para la cita en curso (se acumulan si el
+  // día es festivo Y el profesional está de vacaciones a la vez).
+  const [flagsConfirmados, setFlagsConfirmados] = useState<{
+    aceptaFestivo: boolean;
+    aceptaAusenciaDoctor: boolean;
+  }>({ aceptaFestivo: false, aceptaAusenciaDoctor: false });
 
   // Formulario nueva cita
   const [mostrandoForm, setMostrandoForm] = useState(false);
   const [buscaPaciente, setBuscaPaciente] = useState('');
   const [pacientesOpciones, setPacientesOpciones] = useState<PacienteOpcion[]>([]);
   const [nuevoPacienteId, setNuevoPacienteId] = useState('');
+
+  // Consentimientos de la VISITA: modal lanzado desde una tarjeta de cita.
+  // Al abrir se pregunta a /api/consentimientos/sugerencias qué plantillas
+  // sugiere para la visita (palabrasClave de la plantilla vs motivo/tratamiento).
+  const [citaConsent, setCitaConsent] = useState<CitaAgenda | null>(null);
+  const [sugerenciasVisita, setSugerenciasVisita] = useState<{
+    paciente: {
+      id: string;
+      nombre: string;
+      apellidos: string;
+      fechaNacimiento?: string;
+      direccion?: string;
+      poblacion?: string;
+      tutorNombre?: string;
+      tutorDni?: string;
+    };
+    preseleccion: string[];
+    contexto: string;
+    tanda: string | null;
+  } | null>(null);
+  const [cargandoSugerencias, setCargandoSugerencias] = useState(false);
   const [nuevaHora, setNuevaHora] = useState('10:00');
   const [nuevaDuracion, setNuevaDuracion] = useState(30);
   const [nuevoMotivo, setNuevoMotivo] = useState('');
@@ -148,6 +228,65 @@ export function SeccionAgendaCalendario() {
   useEffect(() => {
     void cargarCitas();
   }, [cargarCitas]);
+
+  // Festivos de la clínica activa para el rango visible (nacionales + locales).
+  const cargarFestivos = useCallback(async () => {
+    if (!clinicaActivaId) return;
+    try {
+      const params = new URLSearchParams({
+        desde: diasVisibles[0],
+        hasta: diasVisibles[diasVisibles.length - 1],
+        clinicaId: clinicaActivaId,
+      });
+      const res = await fetch(`/api/festivos?${params.toString()}`, { cache: 'no-store' });
+      const data = (await res.json()) as { ok: boolean; festivos?: FestivoAgenda[] };
+      if (data.ok && Array.isArray(data.festivos)) {
+        setFestivos(data.festivos);
+      }
+    } catch {
+      // sin festivos la agenda sigue siendo usable
+    }
+  }, [clinicaActivaId, diasVisibles]);
+
+  useEffect(() => {
+    void cargarFestivos();
+  }, [cargarFestivos]);
+
+  const festivoDe = useCallback(
+    (iso: string): FestivoAgenda | undefined => festivos.find((f) => f.fecha === iso),
+    [festivos]
+  );
+
+  // Ausencias vigentes/futuras del equipo (la agenda avisa de quién está de
+  // vacaciones antes de intentar la cita).
+  const cargarAusencias = useCallback(async () => {
+    try {
+      const res = await fetch('/api/ausencias', { cache: 'no-store' });
+      const data = (await res.json()) as { ok: boolean; ausencias?: AusenciaAgenda[] };
+      if (data.ok && Array.isArray(data.ausencias)) {
+        setAusencias(data.ausencias);
+      }
+    } catch {
+      // sin ausencias la agenda sigue siendo usable
+    }
+  }, []);
+
+  useEffect(() => {
+    void cargarAusencias();
+  }, [cargarAusencias]);
+
+  /** Ausencia aprobada que cubre el día indicado para ese profesional. */
+  const ausenciaDe = useCallback(
+    (usuarioId: string, iso: string): AusenciaAgenda | undefined =>
+      ausencias.find(
+        (a) =>
+          a.usuarioId === usuarioId &&
+          a.estado === 'APROBADA' &&
+          a.fechaInicio <= iso &&
+          a.fechaFin >= iso
+      ),
+    [ausencias]
+  );
 
   const horasClinica = useMemo(() => {
     const inicio = Number.isFinite(clinicaActiva?.horaInicio) ? clinicaActiva?.horaInicio ?? 9 : 9;
@@ -194,9 +333,32 @@ export function SeccionAgendaCalendario() {
     }
   }, [buscaPaciente, mostrandoForm]);
 
-  async function crearCita(e: React.FormEvent) {
+  async function crearCita(
+    e: React.FormEvent,
+    flags = flagsConfirmados
+  ) {
     e.preventDefault();
     setAviso(null);
+
+    // El festivo se pregunta en cliente cuando ya está cargado (día visible).
+    if (!flags.aceptaFestivo) {
+      const festivoSel = festivoDe(fechaSeleccionada);
+      if (festivoSel) {
+        setConfirmacion({
+          tipo: 'FESTIVO',
+          titulo: 'Ese día es festivo',
+          mensaje:
+            `El ${fechaSeleccionada} es ${
+              festivoSel.tipo === 'NACIONAL'
+                ? 'festivo nacional'
+                : `festivo local de ${festivoSel.clinicaNombre || 'la clínica'}`
+            }${festivoSel.nombre ? ` «${festivoSel.nombre}»` : ''}. ` +
+            'Puedes crear la cita igualmente, pero la clínica podría estar cerrada. ¿Quieres crearla de todos modos?',
+        });
+        return;
+      }
+    }
+
     setCreandoCita(true);
 
     try {
@@ -212,17 +374,36 @@ export function SeccionAgendaCalendario() {
           motivo: nuevoMotivo || 'Consulta',
           doctorId: nuevoDoctorId || null,
           sillonId: nuevoSillonId || null,
+          aceptaFestivo: flags.aceptaFestivo || undefined,
+          aceptaAusenciaDoctor: flags.aceptaAusenciaDoctor || undefined,
         }),
       });
 
       const data = (await res.json()) as {
         ok: boolean;
         error?: string;
+        requiereConfirmacion?: 'FESTIVO' | 'AUSENCIA_DOCTOR';
         recordatorioCreado?: boolean;
         motivoRecordatorio?: string;
       };
 
       if (!res.ok || !data.ok) {
+        if (data.requiereConfirmacion === 'FESTIVO') {
+          setConfirmacion({
+            tipo: 'FESTIVO',
+            titulo: 'Ese día es festivo',
+            mensaje: data.error || 'El día elegido es festivo. ¿Crear la cita de todos modos?',
+          });
+          return;
+        }
+        if (data.requiereConfirmacion === 'AUSENCIA_DOCTOR') {
+          setConfirmacion({
+            tipo: 'AUSENCIA_DOCTOR',
+            titulo: 'Profesional no disponible',
+            mensaje: data.error || 'El profesional está ausente en esas fechas. ¿Citarle de todos modos?',
+          });
+          return;
+        }
         setAviso(data.error || 'No se pudo crear la cita.');
         return;
       }
@@ -236,11 +417,100 @@ export function SeccionAgendaCalendario() {
       setNuevoPacienteId('');
       setNuevoMotivo('');
       setBuscaPaciente('');
+      setConfirmacion(null);
+      setFlagsConfirmados({ aceptaFestivo: false, aceptaAusenciaDoctor: false });
       await cargarCitas();
     } catch {
       setAviso('No hay conexión con el servidor.');
     } finally {
       setCreandoCita(false);
+    }
+  }
+
+  /** Aceptar el aviso (festivo o vacaciones) y reintentar la creación. */
+  function aceptarConfirmacion() {
+    const nuevosFlags = {
+      ...flagsConfirmados,
+      ...(confirmacion?.tipo === 'FESTIVO' ? { aceptaFestivo: true } : {}),
+      ...(confirmacion?.tipo === 'AUSENCIA_DOCTOR' ? { aceptaAusenciaDoctor: true } : {}),
+    };
+    setFlagsConfirmados(nuevosFlags);
+    setConfirmacion(null);
+    // Reintento sin evento: llamamos con los flags ya acumulados.
+    void crearCita(
+      { preventDefault: () => {} } as React.FormEvent,
+      nuevosFlags
+    );
+  }
+
+  function cancelarConfirmacion() {
+    setConfirmacion(null);
+    setFlagsConfirmados({ aceptaFestivo: false, aceptaAusenciaDoctor: false });
+  }
+
+  // ------------------------------------------------------------------
+  // Consentimientos de la visita: abre el modal compartido con las
+  // plantillas sugeridas para ESTA cita ya marcadas.
+  // ------------------------------------------------------------------
+  async function abrirConsentimientosCita(cita: CitaAgenda) {
+    setCitaConsent(cita);
+    setSugerenciasVisita(null);
+    setCargandoSugerencias(true);
+    try {
+      const res = await fetch(
+        `/api/consentimientos/sugerencias?citaId=${encodeURIComponent(cita.id)}`,
+        { cache: 'no-store' }
+      );
+      const data = (await res.json()) as {
+        ok: boolean;
+        error?: string;
+        paciente?: {
+          id: string;
+          nombre: string;
+          apellidos: string;
+          fechaNacimiento?: string | null;
+          direccion?: string | null;
+          poblacion?: string | null;
+          tutorNombre?: string | null;
+          tutorDni?: string | null;
+        };
+        tratamiento?: string | null;
+        doctor?: string | null;
+        sugeridas?: string[];
+        tanda?: { codigo: string } | null;
+      };
+      if (!data.ok || !data.paciente) {
+        window.alert(data.error || 'No se pudo calcular las sugerencias de la visita.');
+        setCitaConsent(null);
+        return;
+      }
+      const fechaVisita = new Date(cita.fechaHoraInicio).toLocaleDateString('es-ES', {
+        weekday: 'long',
+        day: '2-digit',
+        month: 'long',
+      });
+      setSugerenciasVisita({
+        paciente: {
+          id: data.paciente.id,
+          nombre: data.paciente.nombre,
+          apellidos: data.paciente.apellidos,
+          fechaNacimiento: data.paciente.fechaNacimiento || undefined,
+          direccion: data.paciente.direccion || undefined,
+          poblacion: data.paciente.poblacion || undefined,
+          tutorNombre: data.paciente.tutorNombre || undefined,
+          tutorDni: data.paciente.tutorDni || undefined,
+        },
+        preseleccion: data.sugeridas || [],
+        contexto: `Visita del ${fechaVisita} · ${cita.motivo}${
+          data.tratamiento ? ` (${data.tratamiento})` : ''
+        }${data.doctor ? ` · ${data.doctor}` : ''}`,
+        tanda: data.tanda?.codigo || null,
+      });
+    } catch {
+      window.alert('No se pudo calcular las sugerencias de la visita.');
+      setCitaConsent(null);
+    } finally {
+      setCargandoSugerencias(false);
     }
   }
 
@@ -511,11 +781,15 @@ export function SeccionAgendaCalendario() {
               style={inputStyle}
             >
               <option value="">Profesional (opcional)</option>
-              {(clinicaActiva?.profesionales || []).map((pr) => (
-                <option key={pr.id} value={pr.id}>
-                  {pr.nombre}
-                </option>
-              ))}
+              {(clinicaActiva?.profesionales || []).map((pr) => {
+                const ausenciaSel = ausenciaDe(pr.id, fechaSeleccionada);
+                return (
+                  <option key={pr.id} value={pr.id}>
+                    {pr.nombre}
+                    {ausenciaSel ? ` — ${ausenciaSel.tipoEtiqueta.toLowerCase()} ${ausenciaSel.fechaInicio} → ${ausenciaSel.fechaFin}` : ''}
+                  </option>
+                );
+              })}
             </select>
             <select
               value={nuevoSillonId}
@@ -545,6 +819,58 @@ export function SeccionAgendaCalendario() {
             >
               {creandoCita ? 'Guardando...' : 'Crear cita'}
             </button>
+
+            {(() => {
+              const festivoSel = festivoDe(fechaSeleccionada);
+              const ausenciaSel = nuevoDoctorId
+                ? ausenciaDe(nuevoDoctorId, fechaSeleccionada)
+                : undefined;
+              if (!festivoSel && !ausenciaSel) return null;
+              return (
+                <div
+                  style={{
+                    gridColumn: '1 / -1',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '4px',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                  }}
+                >
+                  {festivoSel && (
+                    <span
+                      style={{
+                        padding: '6px 10px',
+                        borderRadius: '8px',
+                        backgroundColor: '#fef2f2',
+                        border: '1px solid #fecaca',
+                        color: '#b91c1c',
+                      }}
+                    >
+                      El {fechaSeleccionada} es festivo
+                      {festivoSel.nombre ? ` «${festivoSel.nombre}»` : ''}: al
+                      crear la cita se te pedirá confirmación.
+                    </span>
+                  )}
+                  {ausenciaSel && (
+                    <span
+                      style={{
+                        padding: '6px 10px',
+                        borderRadius: '8px',
+                        backgroundColor: '#fffbeb',
+                        border: '1px solid #fde68a',
+                        color: '#92400e',
+                      }}
+                    >
+                      {ausenciaSel.usuarioNombre} está de{' '}
+                      {ausenciaSel.tipoEtiqueta.toLowerCase()} del{' '}
+                      {ausenciaSel.fechaInicio} al {ausenciaSel.fechaFin}: al
+                      crear la cita se te pedirá confirmación.
+                    </span>
+                  )}
+                </div>
+              );
+            })()}
           </form>
         )}
       </div>
@@ -569,27 +895,55 @@ export function SeccionAgendaCalendario() {
           }}
         >
           <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b' }}>HORA</div>
-          {diasVisibles.map((iso) => (
-            <button
-              key={iso}
-              type="button"
-              onClick={() => setFechaSeleccionada(iso)}
-              style={{
-                padding: '6px 8px',
-                margin: '0 2px',
-                borderRadius: '8px',
-                border: iso === fechaSeleccionada ? '1.5px solid #0e848d' : '1px solid transparent',
-                backgroundColor: iso === fechaSeleccionada ? '#eef7f9' : '#f8fafc',
-                fontSize: '12px',
-                fontWeight: 700,
-                color: '#0f172a',
-                cursor: 'pointer',
-                textTransform: 'capitalize',
-              }}
-            >
-              {etiquetaDia(iso)}
-            </button>
-          ))}
+          {diasVisibles.map((iso) => {
+            const festivo = festivoDe(iso);
+            return (
+              <button
+                key={iso}
+                type="button"
+                onClick={() => setFechaSeleccionada(iso)}
+                style={{
+                  padding: '6px 8px',
+                  margin: '0 2px',
+                  borderRadius: '8px',
+                  border: iso === fechaSeleccionada ? '1.5px solid #0e848d' : '1px solid transparent',
+                  backgroundColor: festivo
+                    ? '#fef2f2'
+                    : iso === fechaSeleccionada
+                      ? '#eef7f9'
+                      : '#f8fafc',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  color: '#0f172a',
+                  cursor: 'pointer',
+                  textTransform: 'capitalize',
+                }}
+              >
+                {etiquetaDia(iso)}
+                {festivo && (
+                  <div
+                    title={`${festivo.tipo === 'NACIONAL' ? 'Festivo nacional' : 'Festivo local'}${festivo.clinicaNombre ? ` (${festivo.clinicaNombre})` : ''}${festivo.nombre ? `: ${festivo.nombre}` : ''}`}
+                    style={{
+                      marginTop: '3px',
+                      fontSize: '9px',
+                      fontWeight: 800,
+                      letterSpacing: '0.5px',
+                      padding: '1px 6px',
+                      borderRadius: '999px',
+                      backgroundColor: '#fee2e2',
+                      border: '1px solid #fecaca',
+                      color: '#b91c1c',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    FESTIVO{festivo.nombre ? ` · ${festivo.nombre}` : ''}
+                  </div>
+                )}
+              </button>
+            );
+          })}
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
@@ -616,13 +970,30 @@ export function SeccionAgendaCalendario() {
                     return cHoraNum === horaNum;
                   });
 
+                  const festivo = festivoDe(iso);
+                  const tramosDelDia = horarioDeDia(clinicaActiva?.horarioSemanal, iso);
+                  const fueraDeJornada =
+                    tramosDelDia.length > 0 && !dentroDeHorario(tramosDelDia, horaStr);
+
                   return (
                     <div
                       key={`${iso}-${horaStr}`}
+                      title={
+                        festivo
+                          ? `Festivo${festivo.nombre ? `: ${festivo.nombre}` : ''}`
+                          : fueraDeJornada
+                            ? 'Fuera del horario de la clínica'
+                            : undefined
+                      }
                       style={{
-                        border: '1px solid #e2e8f0',
+                        border: `1px solid ${festivo ? '#fecaca' : '#e2e8f0'}`,
                         borderRadius: '8px',
-                        backgroundColor: '#fcfdfe',
+                        backgroundColor: festivo
+                          ? '#fff5f5'
+                          : fueraDeJornada
+                            ? '#f8fafc'
+                            : '#fcfdfe',
+                        opacity: fueraDeJornada ? 0.75 : 1,
                         padding: '4px',
                         display: 'flex',
                         flexDirection: 'column',
@@ -680,6 +1051,64 @@ export function SeccionAgendaCalendario() {
                                   </option>
                                 ))}
                               </select>
+                              {ct.paciente && (
+                                <button
+                                  type="button"
+                                  title={`Abrir la ficha de ${ct.paciente.nombre} ${ct.paciente.apellidos} (datos, historial, consentimientos...)`}
+                                  aria-label={`Abrir la ficha de ${ct.paciente.nombre} ${ct.paciente.apellidos}`}
+                                  onClick={() => abrirFichaDesdeCita(ct.paciente!.id)}
+                                  style={{
+                                    fontSize: '10px',
+                                    fontWeight: 800,
+                                    padding: '2px 6px',
+                                    borderRadius: '5px',
+                                    border: '1px solid #94a3b8',
+                                    backgroundColor: 'rgba(255,255,255,0.85)',
+                                    color: estilo.text,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  Ficha
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                title={
+                                  ct.tandaConsentimientos
+                                    ? `Tanda de consentimientos abierta en la tablet (código ${ct.tandaConsentimientos}) · pinchar para preparar otra`
+                                    : 'Consentimientos de esta visita → tablet'
+                                }
+                                onClick={() => void abrirConsentimientosCita(ct)}
+                                style={{
+                                  fontSize: '10px',
+                                  fontWeight: 800,
+                                  padding: '2px 6px',
+                                  borderRadius: '5px',
+                                  border: '1px solid #0e848d',
+                                  backgroundColor: ct.tandaConsentimientos ? '#0e848d' : 'rgba(255,255,255,0.6)',
+                                  color: ct.tandaConsentimientos ? '#ffffff' : estilo.text,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {ct.tandaConsentimientos ? 'Consent. ✓' : 'Consent.'}
+                              </button>
+                              {ct.tandaConsentimientos && (
+                                <span
+                                  title={`Tanda de consentimientos viva en la tablet (código ${ct.tandaConsentimientos})`}
+                                  style={{
+                                    fontSize: '10px',
+                                    fontWeight: 800,
+                                    padding: '2px 6px',
+                                    borderRadius: '5px',
+                                    backgroundColor: '#dcfce7',
+                                    color: '#166534',
+                                    border: '1px solid #86efac',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  {ct.tandaConsentimientos}
+                                </span>
+                              )}
                               {ct.enlaceWhatsapp && (
                                 <a
                                   href={ct.enlaceWhatsapp}
@@ -711,6 +1140,143 @@ export function SeccionAgendaCalendario() {
           })}
         </div>
       </div>
+
+      {/* Consentimientos de la visita (modal compartido con la ficha del paciente) */}
+      {citaConsent && sugerenciasVisita && (
+        <ModalPrepararConsentimientos
+          paciente={sugerenciasVisita.paciente}
+          preseleccion={sugerenciasVisita.preseleccion}
+          contexto={sugerenciasVisita.contexto}
+          tandaAbierta={sugerenciasVisita.tanda}
+          citaId={citaConsent.id}
+          clinicaId={clinicaActivaId}
+          titulo="CONSENTIMIENTOS DE LA VISITA"
+          cerrar={() => {
+            setCitaConsent(null);
+            setSugerenciasVisita(null);
+          }}
+          enviada={() => void cargarCitas()}
+        />
+      )}
+
+      {citaConsent && !sugerenciasVisita && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+            zIndex: 1200,
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '12px',
+              padding: '18px 22px',
+              fontSize: '13px',
+              fontWeight: 700,
+              color: '#0f172a',
+            }}
+          >
+            {cargandoSugerencias ? 'Calculando los consentimientos de la visita…' : 'Preparando…'}
+          </div>
+        </div>
+      )}
+
+      {/* Diálogo de confirmación (festivo o vacaciones del profesional) */}
+      {confirmacion && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+            zIndex: 1000,
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              padding: '20px',
+              maxWidth: '460px',
+              width: '100%',
+              boxShadow: '0 20px 50px rgba(0,0,0,0.3)',
+              borderTop: `4px solid ${
+                confirmacion.tipo === 'FESTIVO' ? '#b91c1c' : '#b45309'
+              }`,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '12px',
+            }}
+          >
+            <div
+              style={{
+                fontSize: '11px',
+                fontWeight: 800,
+                letterSpacing: '1.2px',
+                color: confirmacion.tipo === 'FESTIVO' ? '#b91c1c' : '#b45309',
+              }}
+            >
+              {confirmacion.tipo === 'FESTIVO'
+                ? 'AVISO · DÍA FESTIVO'
+                : 'AVISO · PROFESIONAL AUSENTE'}
+            </div>
+            <h3 style={{ margin: 0, fontSize: '16px', color: '#0f172a' }}>
+              {confirmacion.titulo}
+            </h3>
+            <p style={{ margin: 0, fontSize: '13px', color: '#334155', lineHeight: 1.5 }}>
+              {confirmacion.mensaje}
+            </p>
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={cancelarConfirmacion}
+                style={{
+                  padding: '8px 14px',
+                  borderRadius: '8px',
+                  border: '1px solid #cbd5e1',
+                  backgroundColor: '#ffffff',
+                  color: '#334155',
+                  fontWeight: 700,
+                  fontSize: '13px',
+                  cursor: 'pointer',
+                }}
+              >
+                No, cancelar
+              </button>
+              <button
+                type="button"
+                onClick={aceptarConfirmacion}
+                disabled={creandoCita}
+                style={{
+                  padding: '8px 14px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  backgroundColor: '#0a7e86',
+                  color: '#ffffff',
+                  fontWeight: 700,
+                  fontSize: '13px',
+                  cursor: creandoCita ? 'wait' : 'pointer',
+                }}
+              >
+                {creandoCita ? 'Guardando...' : 'Sí, crear la cita'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

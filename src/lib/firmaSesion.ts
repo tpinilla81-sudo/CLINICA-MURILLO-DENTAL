@@ -16,7 +16,12 @@ export type SeccionApp =
   | 'pacientes'
   | 'presupuestos'
   | 'operativa'
-  | 'clinicas';
+  | 'clinicas'
+  | 'calendario'
+  | 'catalogo'
+  | 'inventario'
+  | 'facturacion'
+  | 'proceso';
 
 export const TODAS_LAS_SECCIONES: SeccionApp[] = [
   'agenda',
@@ -24,6 +29,11 @@ export const TODAS_LAS_SECCIONES: SeccionApp[] = [
   'presupuestos',
   'operativa',
   'clinicas',
+  'calendario',
+  'catalogo',
+  'inventario',
+  'facturacion',
+  'proceso',
 ];
 
 export interface SesionServidor {
@@ -129,6 +139,26 @@ export function verificarTokenSesion(token: string): SesionServidor | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Secciones efectivas de un usuario leído de la BD (NO del token).
+ * Replica la lógica de login + verificarTokenSesion: los roles de gestión
+ * (ADMIN/GERENCIA en la BD → GESTOR en la app) siempre ven todas las
+ * secciones; el resto (PROFESIONAL) ve su lista filtrada a secciones
+ * conocidas. La usa /api/auth/sesion para refrescar permisos concedidos
+ * después de que el usuario iniciara sesión.
+ */
+export function seccionesEfectivasDeUsuario(usuario: {
+  rol: string; // RolUsuario de la BD: ADMIN | RECEPCION | ODONTOLOGO | AUXILIAR | GERENCIA
+  seccionesPermitidas: string[];
+}): SeccionApp[] {
+  if (usuario.rol === 'ADMIN' || usuario.rol === 'GERENCIA') {
+    return TODAS_LAS_SECCIONES;
+  }
+  return usuario.seccionesPermitidas.filter((s): s is SeccionApp =>
+    TODAS_LAS_SECCIONES.includes(s as SeccionApp)
+  );
 }
 
 export function opcionesCookieSesion(maxAgeSegundos: number) {

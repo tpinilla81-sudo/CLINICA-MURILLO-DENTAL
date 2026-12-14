@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { autorizarPeticionApi } from '@/lib/autorizacionApi';
 import { registrarEventoAuditoria } from '@/lib/auditoria';
+import { rangoResumido, validarHorarioSemanal } from '@/lib/horario';
 
 /**
  * CRUD de clínicas. Antes las clínicas (con sus profesionales y gabinetes)
@@ -53,6 +54,7 @@ async function clinicasConDetalle() {
       activa: cli.activa,
       horaInicio: cli.horaInicio,
       horaFin: cli.horaFin,
+      horarioSemanal: cli.horarioSemanal ?? null,
       profesionales,
       despachos: cli.sillones.map((s) => ({
         id: s.id,
@@ -116,6 +118,19 @@ export async function POST(req: NextRequest) {
     const horaInicio = Math.max(6, Math.min(22, Number(body.horaInicio) || 9));
     const horaFin = Math.max(horaInicio + 1, Math.min(23, Number(body.horaFin) || 20));
 
+    // Horario semanal opcional en el alta (seguido o partido, 15 min).
+    let horarioSemanal: Prisma.InputJsonValue | undefined;
+    if (body.horarioSemanal !== undefined && body.horarioSemanal !== null) {
+      const validado = validarHorarioSemanal(body.horarioSemanal);
+      if (!validado.ok || !validado.valor) {
+        return NextResponse.json(
+          { ok: false, error: validado.error || 'Horario semanal no válido.' },
+          { status: 400 }
+        );
+      }
+      horarioSemanal = validado.valor as unknown as Prisma.InputJsonValue;
+    }
+
     const creada = await prisma.clinica.create({
       data: {
         codigo,
@@ -124,8 +139,11 @@ export async function POST(req: NextRequest) {
         direccion: recortar(body.direccion),
         telefono: recortar(body.telefono),
         activa: true,
-        horaInicio,
-        horaFin,
+        horaInicio: horarioSemanal
+          ? (rangoResumido(horarioSemanal)?.horaInicio ?? horaInicio)
+          : horaInicio,
+        horaFin: horarioSemanal ? (rangoResumido(horarioSemanal)?.horaFin ?? horaFin) : horaFin,
+        ...(horarioSemanal ? { horarioSemanal } : {}),
         sillones: { create: [{ nombre: 'Gabinete 1', tipo: 'General' }] },
       },
       include: { sillones: true },
@@ -195,6 +213,28 @@ export async function PATCH(req: NextRequest) {
       );
       if ((datos.horaFin as number) <= actual.horaInicio && !datos.horaInicio) {
         datos.horaFin = Math.max(actual.horaInicio + 1, datos.horaFin as number);
+      }
+    }
+
+    // Horario semanal (seguido o partido, tramos de 15 minutos).
+    if (body.horarioSemanal !== undefined) {
+      if (body.horarioSemanal === null) {
+        datos.horarioSemanal = Prisma.DbNull; // volver al rango simple horaInicio/horaFin
+      } else {
+        const validado = validarHorarioSemanal(body.horarioSemanal);
+        if (!validado.ok || !validado.valor) {
+          return NextResponse.json(
+            { ok: false, error: validado.error || 'Horario semanal no válido.' },
+            { status: 400 }
+          );
+        }
+        datos.horarioSemanal = validado.valor as unknown as Prisma.InputJsonValue;
+        // horaInicio/horaFin quedan como resumen coherente del horario semanal.
+        const resumen = rangoResumido(validado.valor);
+        if (resumen) {
+          datos.horaInicio = Math.max(0, Math.min(23, resumen.horaInicio));
+          datos.horaFin = Math.max(resumen.horaInicio + 1, Math.min(24, resumen.horaFin));
+        }
       }
     }
 

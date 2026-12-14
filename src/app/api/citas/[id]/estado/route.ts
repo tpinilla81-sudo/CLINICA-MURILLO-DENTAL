@@ -36,7 +36,7 @@ export async function PATCH(
 
     const citaActual = await prisma.cita.findUnique({
       where: { id: citaId },
-      select: { id: true, clinicaId: true, estado: true, pacienteId: true },
+      select: { id: true, clinicaId: true, estado: true, pacienteId: true, lineaPresupuestoId: true },
     });
     if (!citaActual) {
       return NextResponse.json(
@@ -60,6 +60,15 @@ export async function PATCH(
       data: { estado: nuevoEstado },
       select: { id: true, estado: true },
     });
+
+    // Flujo Agenda → Facturación: al completar una cita traspasada de un
+    // presupuesto, su línea queda marcada como realizada.
+    if (nuevoEstado === 'COMPLETADA' && citaActual.lineaPresupuestoId) {
+      await prisma.lineaPresupuesto.updateMany({
+        where: { id: citaActual.lineaPresupuestoId },
+        data: { realizado: true },
+      });
+    }
 
     await registrarEventoAuditoria(prisma, {
       usuarioId: auth.sesion.usuarioId,

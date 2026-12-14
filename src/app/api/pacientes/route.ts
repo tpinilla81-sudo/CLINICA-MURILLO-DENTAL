@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { autorizarPeticionApi } from '@/lib/autorizacionApi';
 import { registrarEventoAuditoria } from '@/lib/auditoria';
@@ -7,6 +8,11 @@ import { registrarEventoAuditoria } from '@/lib/auditoria';
  * Padrón de pacientes (Pilar 02). Antes los pacientes vivían en localStorage;
  * ahora cada alta es una fila de la tabla "Paciente" con nº de historia y
  * consentimiento trazable (ConsentimientoFirma).
+ *
+ * Multiclínica: el campo clinicaId del paciente es su CLÍNICA PRINCIPAL
+ * (asignación administrativa), pero puede ser atendido en cualquier clínica:
+ * las citas llevan su propia clínica y el padrón devuelve también las clínicas
+ * donde cada paciente ha sido atendido ("clinicasVisitadas").
  */
 
 function recortar(valor: unknown, max = 240): string {
@@ -34,24 +40,48 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const q = (searchParams.get('q') || '').trim().toLowerCase();
     const clinicaIdParam = (searchParams.get('clinicaId') || '').trim();
-    const soloActivasClinicas = searchParams.get('soloActivas') === '1';
+    const ambito = (searchParams.get('ambito') || 'todos').trim(); // todos | principal | atendidos
 
     const clinicasPermitidas =
       auth.sesion.rol === 'GESTOR'
         ? null
         : auth.sesion.clinicasPermitidas;
 
+    // Regla multiclínica (pacientes con clínica principal pero atendibles en
+    // cualquiera): un profesional ve a los pacientes cuya clínica principal es
+    // una de las suyas Y a todos los que tienen alguna cita en sus clínicas.
+    const alcance: Prisma.PacienteWhereInput =
+      clinicasPermitidas && clinicasPermitidas.length > 0
+        ? {
+            OR: [
+              { clinicaId: { in: clinicasPermitidas } },
+              { citas: { some: { clinicaId: { in: clinicasPermitidas } } } },
+            ],
+          }
+        : clinicasPermitidas
+          ? { clinicaId: null }
+          : {};
+
+    // Filtro por clínica solicitada (solo si el profesional tiene permiso en ella).
+    const clinicaFiltroValida =
+      clinicaIdParam &&
+      (auth.sesion.rol === 'GESTOR' || clinicasPermitidas?.includes(clinicaIdParam));
+
+    const filtroClinica: Prisma.PacienteWhereInput = clinicaFiltroValida
+      ? ambito === 'principal'
+        ? { clinicaId: clinicaIdParam }
+        : ambito === 'atendidos'
+          ? { citas: { some: { clinicaId: clinicaIdParam } } }
+          : {
+              OR: [
+                { clinicaId: clinicaIdParam },
+                { citas: { some: { clinicaId: clinicaIdParam } } },
+              ],
+            }
+      : {};
+
     const pacientes = await prisma.paciente.findMany({
-      where: {
-        ...(clinicasPermitidas
-          ? clinicasPermitidas.length > 0
-            ? { clinicaId: { in: clinicasPermitidas } }
-            : { clinicaId: null }
-          : {}),
-        ...(clinicaIdParam && (auth.sesion.rol === 'GESTOR' || clinicasPermitidas?.includes(clinicaIdParam))
-          ? { clinicaId: clinicaIdParam }
-          : {}),
-      },
+      where: { AND: [alcance, filtroClinica] },
       include: {
         consentimientos: { select: { firmado: true } },
       },
@@ -59,9 +89,25 @@ export async function GET(req: NextRequest) {
       take: 500,
     });
 
+    // Clínicas donde cada paciente ha sido atendido (derivado de sus citas).
+    const visitas = await prisma.cita.groupBy({
+      by: ['pacienteId', 'clinicaId'],
+      where: {
+        pacienteId: { in: pacientes.map((p) => p.id) },
+        clinicaId: { not: null },
+      },
+    });
+    const visitasPorPaciente = new Map<string, Set<string>>();
+    for (const v of visitas) {
+      if (!v.clinicaId) continue;
+      const actual = visitasPorPaciente.get(v.pacienteId) || new Set<string>();
+      actual.add(v.clinicaId);
+      visitasPorPaciente.set(v.pacienteId, actual);
+    }
+
     const filtrados = q
       ? pacientes.filter((p) =>
-          `${p.nombre} ${p.apellidos} ${p.telefonoMovil} ${p.dniNie || ''} ${p.numHistoria || ''}`
+          `${p.nombre} ${p.apellidos} ${p.telefonoMovil} ${p.telefonoFijo || ''} ${p.dniNie || ''} ${p.numHistoria || ''} ${p.email || ''}`
             .toLowerCase()
             .includes(q)
         )
@@ -72,18 +118,26 @@ export async function GET(req: NextRequest) {
       nombre: p.nombre,
       apellidos: p.apellidos,
       telefono: p.telefonoMovil,
+      telefonoFijo: p.telefonoFijo || undefined,
+      email: p.email || undefined,
       dni: p.dniNie || undefined,
-      clinicaId: p.clinicaId || undefined,
+      clinicaId: p.clinicaId || undefined, // clínica principal (compat)
+      clinicaPrincipalId: p.clinicaId || undefined,
+      clinicasVisitadas: Array.from(visitasPorPaciente.get(p.id) || []),
       alergias: p.alergias || undefined,
       medicacion: p.medicacion || undefined,
       antecedentesMed: p.antecedentesMed || undefined,
       aceptaWhatsapp: p.aceptaWhatsapp,
       consentimientoFirmado: p.consentimientos.some((c) => c.firmado),
+      fechaNacimiento: p.fechaNacimiento ? p.fechaNacimiento.toISOString().slice(0, 10) : undefined,
+      direccion: p.direccion || undefined,
+      poblacion: p.poblacion || undefined,
+      tutorNombre: p.tutorNombre || undefined,
+      tutorDni: p.tutorDni || undefined,
       fechaAlta: p.createdAt.toISOString().slice(0, 10),
       numHistoria: p.numHistoria || undefined,
     }));
 
-    void soloActivasClinicas;
     return NextResponse.json({ ok: true, pacientes: resultado });
   } catch (error) {
     console.error('GET /api/pacientes error:', error);
@@ -141,6 +195,7 @@ export async function POST(req: NextRequest) {
         nombre,
         apellidos,
         telefonoMovil: telefono,
+        telefonoFijo: recortar(body.telefonoFijo) || null,
         dniNie: recortar(body.dni) || null,
         email: recortar(body.email).toLowerCase() || null,
         alergias: recortar(body.alergias) || 'Ninguna conocida',
@@ -176,6 +231,7 @@ export async function POST(req: NextRequest) {
           nombre: creado.nombre,
           apellidos: creado.apellidos,
           telefono: creado.telefonoMovil,
+          telefonoFijo: creado.telefonoFijo || undefined,
           numHistoria: creado.numHistoria,
           clinicaId: creado.clinicaId || undefined,
           consentimientoFirmado,

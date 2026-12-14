@@ -115,7 +115,9 @@ export async function GET(req: NextRequest) {
             precioUnitario: Number(l.precioUnitario),
             subtotal: Number(l.subtotal),
             realizado: l.realizado,
+            traspasadoAt: l.traspasadoAt ? l.traspasadoAt.toISOString() : null,
           })),
+          lineasPendientesTraspaso: p.lineas.filter((l) => !l.traspasadoAt).length,
           resumen: {
             totalFinal,
             totalCobrado,

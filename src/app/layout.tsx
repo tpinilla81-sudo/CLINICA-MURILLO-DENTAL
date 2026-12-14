@@ -107,6 +107,11 @@ const GLOBAL_CSS = `
     flex-shrink: 0;
   }
   .main-content { flex: 1; min-width: 0; padding: 18px 20px; }
+  /* Kiosco de firma: la tablet es una pantalla de paciente; el componente
+     ModoTabletFirma marca <body> con esta clase y se deshace del marco de la
+     app (columnas del shell y padding) para ocupar toda la pantalla. */
+  body.modo-tablet-firma .app-shell { display: block; }
+  body.modo-tablet-firma .main-content { padding: 0; }
   @media (max-width: 768px) {
     .app-shell { flex-direction: column; }
     .sidebar, .sidebar.is-collapsed { width: 100%; min-width: 100%; border-right: none; border-bottom: 1px solid #d6e3e7; }

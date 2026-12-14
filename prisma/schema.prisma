@@ -87,6 +87,8 @@ model Usuario {
   apellidos           String
   email               String       @unique
   telefono            String?
+  plantillasCreadas   PlantillaConsentimiento[] @relation("PlantillaConsentimientoCreador")
+  sesionesConsentimiento SesionConsentimiento[] @relation("SesionConsentimientoCreador")
   rol                 RolUsuario   @default(RECEPCION)
   activo              Boolean      @default(true)
   comisionPorcentaje  Decimal?     @db.Decimal(5, 2)
@@ -94,7 +96,7 @@ model Usuario {
   especialidad        String? // especialidad o cargo mostrado en la app
   colorAgenda         String? // color distintivo en agenda
   clinicasPermitidas  String[] // [] en GESTOR = acceso a todas las clínicas
-  seccionesPermitidas String[] // agenda | pacientes | presupuestos | operativa | clinicas
+  seccionesPermitidas String[] // agenda | pacientes | presupuestos | operativa | clinicas | calendario | catalogo | inventario | facturacion | proceso
   contratos           ContratoLaboral[]
   horarios            HorarioTurno[]
   fichajes            RegistroFichaje[]
@@ -104,6 +106,8 @@ model Usuario {
   revisionesTetoque   RevisionTetoque[]
   presupuestosCreados Presupuesto[]
   cobrosRegistrados   Cobro[]
+  movimientosStock    MovimientoStock[]
+  procesosProfesional ProcesoTratamiento[] @relation("ProcesoProfesional")
   logsAuditoria       LogAuditoria[]
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
@@ -115,24 +119,50 @@ model Usuario {
 // CLÍNICA — tabla nueva (20261209120000): soporte multiclínica de la app
 // ============================================================
 
+enum TipoFestivo {
+  NACIONAL
+  LOCAL
+
+  @@map("TipoFestivo")
+}
+
+model Festivo {
+  id        String      @id @default(cuid())
+  fecha     DateTime    @db.Date
+  tipo      TipoFestivo @default(NACIONAL)
+  clinicaId String? // null = festivo nacional (aplica a todas)
+  nombre    String      @default("")
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  clinica Clinica? @relation(fields: [clinicaId], references: [id], onDelete: Cascade)
+
+  @@index([fecha])
+  @@index([clinicaId, fecha])
+  @@map("Festivo")
+}
+
 model Clinica {
-  id          String   @id @default(cuid())
-  codigo      String   @default("CLN")
-  nombre      String
-  ciudad      String   @default("")
-  direccion   String   @default("")
-  telefono    String   @default("")
-  activa      Boolean  @default(true)
-  horaInicio  Int      @default(9)
-  horaFin     Int      @default(20)
-  sillones    Sillon[]
-  pacientes   Paciente[]
-  citas       Cita[]
-  cierres     CierreEmpresa[]
-  itemsStock  ItemStock[]
-  trabajosLab TrabajoLaboratorio[]
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id             String   @id @default(cuid())
+  codigo         String   @default("CLN")
+  nombre         String
+  ciudad         String   @default("")
+  direccion      String   @default("")
+  telefono       String   @default("")
+  activa         Boolean  @default(true)
+  horaInicio     Int      @default(9)
+  horaFin        Int      @default(20)
+  horarioSemanal Json? // [{ dia: 0-6, tramos: [{ desde: "HH:MM", hasta: "HH:MM" }] }]
+  sillones       Sillon[]
+  pacientes      Paciente[]
+  citas          Cita[]
+  sesionesConsentimiento SesionConsentimiento[]
+  cierres        CierreEmpresa[]
+  itemsStock     ItemStock[]
+  trabajosLab    TrabajoLaboratorio[]
+  festivos       Festivo[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   @@map("Clinica")
 }
@@ -231,9 +261,14 @@ model Paciente {
   nombre           String
   apellidos        String
   dniNie           String?
-  telefonoMovil    String
+  telefonoMovil    String // móvil/WhatsApp: el que usan los recordatorios automáticos
+  telefonoFijo     String? // fijo de casa/trabajo (solo contacto, no WhatsApp)
   aceptaWhatsapp   Boolean             @default(true)
   email            String?
+  direccion        String? // dirección del paciente (impresa en los consentimientos)
+  poblacion        String? // población/ciudad del paciente
+  tutorNombre      String? // tutor/representante legal (menores o incapaces), si aplica
+  tutorDni         String? // DNI/NIE del tutor/representante legal
   fechaNacimiento DateTime?
   alergias         String?
   antecedentesMed  String?
@@ -245,10 +280,14 @@ model Paciente {
   registrosOdonto  RegistroOdontograma[]
   notasClinicas    NotaClinica[]
   consentimientos  ConsentimientoFirma[]
+  sesionesConsentimiento SesionConsentimiento[]
+  itemsConsentimiento  SesionConsentimientoItem[]
   pruebas          PruebaClinica[]
   revisionesTetoque RevisionTetoque[]
   presupuestos     Presupuesto[]
   cobros           Cobro[]
+  facturas         Factura[]
+  procesos         ProcesoTratamiento[]
   createdAt        DateTime            @default(now())
   updatedAt        DateTime            @updatedAt
 
@@ -269,6 +308,11 @@ model Cita {
   sillon           Sillon?        @relation(fields: [sillonId], references: [id], onDelete: SetNull, onUpdate: Cascade)
   clinicaId        String?
   clinica          Clinica?       @relation(fields: [clinicaId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  // Traspaso presupuestos → agenda planificada (flujo Presupuesto → Orden → Agenda)
+  presupuestoId    String?
+  presupuestoOrigen Presupuesto?  @relation(fields: [presupuestoId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  lineaPresupuestoId String?
+  lineaOrigen      LineaPresupuesto? @relation(fields: [lineaPresupuestoId], references: [id], onDelete: SetNull, onUpdate: Cascade)
   fechaHoraInicio  DateTime
   duracionMinutos  Int            @default(30)
   motivo           String
@@ -278,6 +322,8 @@ model Cita {
   recordatoriosWa  RecordatorioWhatsApp[]
   revisionesOrigen RevisionTetoque[] @relation("TetoqueCitaOrigen")
   revisionesControl RevisionTetoque[] @relation("TetoqueCitaControl")
+  // Tandas de consentimientos lanzadas desde la agenda para ESTA visita.
+  consentimientos  SesionConsentimiento[]
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
 
@@ -285,6 +331,7 @@ model Cita {
   @@index([clinicaId, fechaHoraInicio])
   @@index([doctorId, fechaHoraInicio])
   @@index([sillonId, fechaHoraInicio])
+  @@index([presupuestoId])
   @@map("Cita")
 }
 
@@ -348,6 +395,119 @@ model ConsentimientoFirma {
   @@map("ConsentimientoFirma")
 }
 
+// ============================================================
+// CONSENTIMIENTOS INFORMADOS CON FIRMA EN TABLET (20261211160000)
+// Flujo: ficha del paciente → «Preparar consentimientos» → sesión
+// (token + código corto) → la tablet lee el PDF, firma y el backend
+// genera el PDF consolidado final (BYTEA + hash SHA-256).
+// ============================================================
+
+enum EstadoSesionConsentimiento {
+  PENDIENTE
+  EN_CURSO
+  COMPLETADA
+  ANULADA
+  EXPIRADA
+}
+
+enum EstadoItemConsentimiento {
+  PENDIENTE
+  FIRMADO
+  OMITIDO
+}
+
+model PlantillaConsentimiento {
+  id               String   @id @default(cuid())
+  nombre           String   @unique
+  descripcion      String?
+  version          Int      @default(1)
+  activo           Boolean  @default(true)
+  definicionCampos Json // [{ clave, etiqueta, tipo: texto|textoLargo|lista, opcional, opciones? }]
+  // Términos que activan la SUGERENCIA automática de esta plantilla cuando se
+  // lanzan consentimientos desde la agenda (se comparan, sin acentos ni
+  // mayúsculas, contra el motivo de la cita y el tratamiento de la visita).
+  palabrasClave    Json? // ["endodoncia", "conducto", ...]
+  // Huecos del PDF que la app RELLENA sola con los datos del paciente (o los
+  // campos clínicos de recepción): [{ clave, pagina, x, y, tamano? }] en
+  // puntos PDF (origen abajo-izquierda; y = línea base del texto / pie de la
+  // firma). Se marcan visualmente en la sección del gestor y se estampan al
+  // generar el PDF que ve el paciente y el consolidado firmado.
+  mapeoHuecos      Json?
+  // Informe del ANÁLISIS AUTOMÁTICO hecho al subir el PDF (pre-procesado:
+  // texto leído, datos colocados, faltan, campos clínicos detectados y
+  // avisos como «escaneo sin texto» o «formulario aplanado»). Solo lectura
+  // para el gestor: el mapeo vivo sigue siendo mapeoHuecos.
+  informeDeteccion Json?
+  pdfData          Bytes // PDF base limpio (BYTEA)
+  pdfPaginas       Int      @default(1) // nº de páginas, calculado al subir
+  creadorId        String? // → Usuario (SetNull)
+  creadoPor        Usuario? @relation("PlantillaConsentimientoCreador", fields: [creadorId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  sesiones         SesionConsentimientoItem[]
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([activo])
+  @@map("PlantillaConsentimiento")
+}
+
+model SesionConsentimiento {
+  id           String                    @id @default(cuid())
+  token        String                    @unique // 48 hex: va en la URL de la tablet
+  codigo       String                    @unique // 8 caracteres (XXXX-XXXX) para la tablet
+  pacienteId   String
+  paciente     Paciente                  @relation(fields: [pacienteId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  clinicaId    String?
+  clinica      Clinica?                  @relation(fields: [clinicaId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  // Visita de la agenda desde la que se lanzó la tanda (null = desde la ficha).
+  citaId       String?
+  cita         Cita?                       @relation(fields: [citaId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  estado       EstadoSesionConsentimiento @default(PENDIENTE)
+  patientData  Json // snapshot: nombre, apellidos, DNI/NIE, fechaNacimiento, edad, dirección, población, tutor...
+  creadorId    String?
+  creadoPor    Usuario?                  @relation("SesionConsentimientoCreador", fields: [creadorId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  items        SesionConsentimientoItem[]
+  completadaAt DateTime?
+  createdAt    DateTime                  @default(now())
+  updatedAt    DateTime                  @updatedAt
+
+  @@index([pacienteId, createdAt])
+  @@index([estado])
+  @@index([citaId])
+  @@map("SesionConsentimiento")
+}
+
+// Cola ordenada de la sesión Y documento firmado a la vez: nace PENDIENTE
+// con su orden 1..N y al firmar guarda el PDF consolidado (BYTEA) + SHA-256.
+model SesionConsentimientoItem {
+  id               String                 @id @default(cuid())
+  sesionId         String
+  sesion           SesionConsentimiento   @relation(fields: [sesionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  plantillaId      String
+  plantilla        PlantillaConsentimiento @relation(fields: [plantillaId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  plantillaNombre  String // snapshot inmutable aunque cambie la plantilla
+  plantillaVersion Int                   @default(1)
+  pacienteId       String
+  paciente         Paciente               @relation(fields: [pacienteId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  orden            Int                    @default(1)
+  estado           EstadoItemConsentimiento @default(PENDIENTE)
+  camposClinicos   Json // valores rellenados por recepción (aplicados al PDF)
+  patientData      Json // exactamente lo que decía el documento al firmarse
+  firmanteRol      String? // PACIENTE | TUTOR_LEGAL
+  firmanteNombre   String?
+  firmaPng        Bytes? // imagen de la firma (trazabilidad)
+  pdfData          Bytes? // PDF consolidado final (BYTEA)
+  pdfHash          String? // SHA-256 de los bytes guardados
+  pdfNombre        String?
+  firmadoAt        DateTime?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  @@index([sesionId, orden])
+  @@index([pacienteId, firmadoAt])
+  @@index([estado])
+  @@map("ConsentimientoFirmado")
+}
+
 model PruebaClinica {
   id          String   @id @default(cuid())
   pacienteId  String
@@ -403,6 +563,9 @@ model Presupuesto {
   fechaAceptacion   DateTime?
   lineas            LineaPresupuesto[]
   cobros            Cobro[]
+  citasGeneradas    Cita[]
+  facturas          Factura[]
+  procesosOrigen    ProcesoTratamiento[]
 
   @@index([pacienteId, fechaEmision])
   @@map("Presupuesto")
@@ -419,6 +582,9 @@ model LineaPresupuesto {
   precioUnitario Decimal     @db.Decimal(10, 2)
   subtotal       Decimal     @db.Decimal(10, 2)
   realizado      Boolean     @default(false)
+  // Marca de traspaso a agenda (orden planificada). Null = pendiente de planificar.
+  traspasadoAt   DateTime?
+  citasGeneradas Cita[]
 
   @@map("LineaPresupuesto")
 }
@@ -474,13 +640,155 @@ model ItemStock {
   categoria      String
   cantidadActual Int       @default(0)
   stockMinimo    Int       @default(5)
+  unidad         String    @default("ud") // ud | caja | ml | g | frasco
+  precioUnitario Decimal?  @db.Decimal(10, 2) // coste de compra
+  proveedor      String?
   loteActual     String?
   fechaCaducidad DateTime?
   clinicaId      String?
   clinica        Clinica?  @relation(fields: [clinicaId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  movimientos    MovimientoStock[]
 
   @@index([clinicaId])
   @@map("ItemStock")
+}
+
+// Cada entrada/salida/ajuste deja huella: el inventario nunca cambia su
+// cantidad sin un movimiento que explique el porqué (compra, uso en un
+// proceso de tratamiento, ajuste de recuento…).
+model MovimientoStock {
+  id          String    @id @default(cuid())
+  itemStockId String
+  itemStock   ItemStock @relation(fields: [itemStockId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  tipo        String // ENTRADA | SALIDA | AJUSTE
+  cantidad    Int // en AJUSTE puede ser negativo (recuento)
+  motivo      String?
+  usuarioId   String?
+  usuario     Usuario?  @relation(fields: [usuarioId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  createdAt   DateTime  @default(now())
+
+  @@index([itemStockId, createdAt])
+  @@map("MovimientoStock")
+}
+
+// ============================================================
+// CATÁLOGO DE PRESTACIONES — la fuente única de «todo lo que se hace
+// en la clínica» (empastes, cirugías, endodoncia…). De aquí se
+// alimentan presupuestos, procesos de tratamiento, facturación e
+// inventario (materiales consumidos por prestación).
+// ============================================================
+
+model PrestacionCatalogo {
+  id                String   @id @default(cuid())
+  codigo            String   @unique // CAT-0001
+  nombre            String
+  categoria         String // Empastes | Higiene | Cirugía | Endodoncia | Prótesis | Implantes | Ortodoncia | Estética | Radiología | Urgencias | Otros
+  descripcion       String?
+  precio            Decimal  @db.Decimal(10, 2) // precio para el paciente
+  costeMateriales   Decimal  @default(0) @db.Decimal(10, 2) // coste interno de materiales
+  duracionMinutos   Int      @default(30) // duración estimada por sesión
+  sesionesEstimadas Int      @default(1) // nº de citas estimadas
+  requiereLab       Boolean  @default(false) // implica trabajo de laboratorio
+  materiales        Json? // [{ itemStockId?, nombre, cantidad, unidad }] — lo que se consume del inventario
+  notasInternas     String?
+  activo            Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  itemsProceso      ItemProceso[]
+
+  @@index([categoria])
+  @@index([activo])
+  @@map("PrestacionCatalogo")
+}
+
+// ============================================================
+// FACTURACIÓN (versión sencilla) — facturas con líneas, IVA y estados.
+// Puede nacer de un presupuesto o crearse suelta con líneas del catálogo.
+// ============================================================
+
+model Factura {
+  id            String        @id @default(cuid())
+  numero        String        @unique // FAC-2026-0001
+  pacienteId    String
+  paciente      Paciente      @relation(fields: [pacienteId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  presupuestoId String? // origen si se factura un presupuesto
+  presupuesto   Presupuesto? @relation(fields: [presupuestoId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  estado        String        @default("BORRADOR") // BORRADOR | EMITIDA | PAGADA | ANULADA
+  baseImponible Decimal       @db.Decimal(10, 2)
+  ivaPorcentaje Decimal       @default(0) @db.Decimal(5, 2) // servicios odontológicos: exentos (0) salvo prótesis/material
+  total         Decimal       @db.Decimal(10, 2)
+  fechaEmision  DateTime      @default(now())
+  fechaCobro    DateTime?
+  notas         String?
+  lineas        LineaFactura[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([pacienteId, fechaEmision])
+  @@index([estado])
+  @@map("Factura")
+}
+
+model LineaFactura {
+  id               String  @id @default(cuid())
+  facturaId        String
+  factura          Factura @relation(fields: [facturaId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  concepto         String
+  cantidad         Int     @default(1)
+  precioUnitario   Decimal @db.Decimal(10, 2)
+  subtotal         Decimal @db.Decimal(10, 2)
+  prestacionCodigo String? // snapshot del código de catálogo si la línea viene de él
+
+  @@index([facturaId])
+  @@map("LineaFactura")
+}
+
+// ============================================================
+// PROCESO (versión sencilla) — el tratamiento de un paciente como
+// lista de pasos del catálogo: PENDIENTE → EN_CURSO → REALIZADO.
+// Al marcar REALIZADO se descuentan los materiales del inventario.
+// ============================================================
+
+model ProcesoTratamiento {
+  id            String    @id @default(cuid())
+  codigo        String    @unique // PROC-2026-0001
+  pacienteId    String
+  paciente      Paciente  @relation(fields: [pacienteId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  presupuestoId String? // presupuesto de origen si se crea desde uno aceptado
+  presupuesto   Presupuesto? @relation(fields: [presupuestoId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  titulo        String
+  estado        String    @default("ACTIVO") // ACTIVO | PAUSADO | FINALIZADO | CANCELADO
+  profesionalId String? // responsable clínico
+  profesional   Usuario?  @relation("ProcesoProfesional", fields: [profesionalId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  notas         String?
+  items         ItemProceso[]
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([pacienteId, estado])
+  @@map("ProcesoTratamiento")
+}
+
+model ItemProceso {
+  id                   String            @id @default(cuid())
+  procesoId            String
+  proceso              ProcesoTratamiento @relation(fields: [procesoId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  prestacionCatalogoId String?
+  prestacion           PrestacionCatalogo? @relation(fields: [prestacionCatalogoId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  prestacionNombre     String // snapshot inmutable del nombre
+  prestacionCodigo     String? // snapshot del código de catálogo
+  piezaDental          Int?
+  precioUnitario       Decimal           @db.Decimal(10, 2)
+  orden                Int               @default(1)
+  estado               String            @default("PENDIENTE") // PENDIENTE | EN_CURSO | REALIZADO
+  fechaRealizacion     DateTime?
+  notas                String?
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+
+  @@index([procesoId, orden])
+  @@map("ItemProceso")
 }
 
 // ============================================================

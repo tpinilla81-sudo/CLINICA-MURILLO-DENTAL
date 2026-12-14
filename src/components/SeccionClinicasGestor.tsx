@@ -2,10 +2,18 @@
 
 import React, { useEffect, useState } from 'react';
 import { ClinicaResumen, useClinicaActiva } from '@/hooks/useClinicaActiva';
+import {
+  DIAS_SEMANA,
+  DiaHorario,
+  TramoHorario,
+  opcionesCuartoHora,
+  validarHorarioSemanal,
+} from '@/lib/horario';
 
 /**
  * Gestión de clínicas del panel del gestor. Interfaz idéntica; el CRUD ahora
  * es persistente en PostgreSQL (/api/clinicas) en lugar de localStorage.
+ * Incluye el editor de horario semanal (seguido o partido, 15 minutos).
  */
 
 const inputStyle: React.CSSProperties = {
@@ -14,7 +22,65 @@ const inputStyle: React.CSSProperties = {
   border: '1px solid #cbd5e1',
 };
 
+const selectHoraStyle: React.CSSProperties = {
+  padding: '4px 6px',
+  borderRadius: '6px',
+  border: '1px solid #cbd5e1',
+  fontSize: '12px',
+};
+
+const OPCIONES_HORA = opcionesCuartoHora(6 * 60, 23 * 60 + 45);
+
+const LETRAS_DIA: Record<number, string> = { 1: 'L', 2: 'M', 3: 'X', 4: 'J', 5: 'V', 6: 'S', 0: 'D' };
+
+/** Resumen compacto: «L-V: 09:00 a 14:00 y 16:00 a 20:00 · S: 09:00 a 14:00 · D: Cerrado». */
+function resumenHorarioSemanal(horario: unknown): string | null {
+  if (!Array.isArray(horario) || horario.length === 0) return null;
+  const dias = DIAS_SEMANA.map(({ dia }) => {
+    const d = (horario as DiaHorario[]).find((x) => x?.dia === dia);
+    return {
+      dia,
+      texto: d && d.tramos?.length ? d.tramos.map((t) => `${t.desde} a ${t.hasta}`).join(' y ') : 'Cerrado',
+    };
+  });
+  const grupos: { dias: number[]; texto: string }[] = [];
+  for (const d of dias) {
+    const ultimo = grupos[grupos.length - 1];
+    if (ultimo && ultimo.texto === d.texto) ultimo.dias.push(d.dia);
+    else grupos.push({ dias: [d.dia], texto: d.texto });
+  }
+  return grupos
+    .map((g) => {
+      const etiqueta =
+        g.dias.length === 1
+          ? LETRAS_DIA[g.dias[0]]
+          : `${LETRAS_DIA[g.dias[0]]}-${LETRAS_DIA[g.dias[g.dias.length - 1]]}`;
+      return `${etiqueta}: ${g.texto}`;
+    })
+    .join(' · ');
+}
+
+/** Borrador de 7 días a partir de lo guardado (o del rango simple heredado). */
+function horarioBorradorDeClinica(cli: ClinicaResumen): DiaHorario[] {
+  const validado = validarHorarioSemanal(cli.horarioSemanal);
+  if (validado.ok && validado.valor && validado.valor.length > 0) {
+    return DIAS_SEMANA.map(({ dia }) =>
+      validado.valor!.find((x) => x.dia === dia) ?? { dia, tramos: [] }
+    );
+  }
+  const desde = `${String(cli.horaInicio ?? 9).padStart(2, '0')}:00`;
+  const hasta = `${String(cli.horaFin ?? 20).padStart(2, '0')}:00`;
+  return DIAS_SEMANA.map(({ dia }) => ({ dia, tramos: [{ desde, hasta }] }));
+}
+
 type ClinicaAPI = ClinicaResumen;
+
+interface GabineteUI {
+  id: string;
+  nombre: string;
+  tipo?: string;
+  citas: number;
+}
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -46,6 +112,17 @@ export function SeccionClinicasGestor() {
   const [editTelefono, setEditTelefono] = useState('');
   const [editHoraInicio, setEditHoraInicio] = useState<number>(9);
   const [editHoraFin, setEditHoraFin] = useState<number>(20);
+
+  // Edición de horario semanal (seguido/partido, 15 min)
+  const [editandoHorarioId, setEditandoHorarioId] = useState<string | null>(null);
+  const [horarioBorrador, setHorarioBorrador] = useState<DiaHorario[]>([]);
+
+  // Editor de gabinetes por clínica (añadir / renombrar / quitar)
+  const [editandoGabinetesId, setEditandoGabinetesId] = useState<string | null>(null);
+  const [gabinetesLista, setGabinetesLista] = useState<GabineteUI[]>([]);
+  const [nombresBorrador, setNombresBorrador] = useState<Record<string, string>>({});
+  const [cargandoGabinetes, setCargandoGabinetes] = useState(false);
+  const [nuevoGabineteNombre, setNuevoGabineteNombre] = useState('');
 
   const [mensaje, setMensaje] = useState<string | null>(null);
 
@@ -103,6 +180,8 @@ export function SeccionClinicasGestor() {
 
   function iniciarEdicion(cli: ClinicaAPI) {
     setEditandoId(cli.id);
+    setEditandoHorarioId(null);
+    setEditandoGabinetesId(null);
     setEditNombre(cli.nombre || '');
     setEditCodigo(cli.codigo || '');
     setEditCiudad(cli.ciudad || '');
@@ -171,7 +250,128 @@ export function SeccionClinicasGestor() {
       return;
     }
     if (editandoId === id) setEditandoId(null);
+    if (editandoHorarioId === id) setEditandoHorarioId(null);
     await recargar();
+  }
+
+  function abrirEditorHorario(cli: ClinicaAPI) {
+    setEditandoId(null);
+    setEditandoGabinetesId(null);
+    setEditandoHorarioId(cli.id);
+    setHorarioBorrador(horarioBorradorDeClinica(cli));
+    setMensaje(null);
+  }
+
+  async function guardarHorario(id: string) {
+    const validado = validarHorarioSemanal(horarioBorrador);
+    if (!validado.ok || !validado.valor) {
+      setMensaje(validado.error || 'Revisa el horario: hay tramos que no cuadran.');
+      return;
+    }
+    const data = await api<{ ok: boolean; error?: string }>('/api/clinicas', {
+      method: 'PATCH',
+      body: JSON.stringify({ id, horarioSemanal: validado.valor }),
+    });
+    if (!data.ok) {
+      setMensaje(data.error || 'No se pudo guardar el horario.');
+      return;
+    }
+    setEditandoHorarioId(null);
+    setMensaje('Horario de la clínica guardado.');
+    await recargar();
+  }
+
+  function cambiarTramosDia(dia: number, tramos: TramoHorario[]) {
+    setHorarioBorrador((prev) => prev.map((h) => (h.dia === dia ? { dia, tramos } : h)));
+  }
+
+  // ── Gabinetes de la clínica ────────────────────────────────────────────────
+
+  function aplicarGabinetes(lista: GabineteUI[] | undefined) {
+    if (Array.isArray(lista)) {
+      setGabinetesLista(lista);
+      setNombresBorrador(Object.fromEntries(lista.map((g) => [g.id, g.nombre])));
+    }
+  }
+
+  async function abrirGabinetes(cli: ClinicaAPI) {
+    setEditandoId(null);
+    setEditandoHorarioId(null);
+    setEditandoGabinetesId(cli.id);
+    setGabinetesLista([]);
+    setNombresBorrador({});
+    setNuevoGabineteNombre('');
+    setMensaje(null);
+    setCargandoGabinetes(true);
+    try {
+      const data = await api<{ ok: boolean; error?: string; gabinetes?: GabineteUI[] }>(
+        `/api/clinicas/gabinetes?clinicaId=${encodeURIComponent(cli.id)}`
+      );
+      if (!data.ok) {
+        setMensaje(data.error || 'No se pudieron cargar los gabinetes.');
+        setEditandoGabinetesId(null);
+        return;
+      }
+      aplicarGabinetes(data.gabinetes);
+    } finally {
+      setCargandoGabinetes(false);
+    }
+  }
+
+  function cerrarGabinetes() {
+    setEditandoGabinetesId(null);
+    void recargar(); // refresca el recuento «Gabinetes: N» de las tarjetas
+  }
+
+  async function anadirGabinete(clinicaId: string) {
+    setMensaje(null);
+    const data = await api<{ ok: boolean; error?: string; gabinetes?: GabineteUI[] }>(
+      '/api/clinicas/gabinetes',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          clinicaId,
+          nombre: nuevoGabineteNombre.trim() || undefined,
+        }),
+      }
+    );
+    if (!data.ok) {
+      setMensaje(data.error || 'No se pudo añadir el gabinete.');
+      return;
+    }
+    setNuevoGabineteNombre('');
+    aplicarGabinetes(data.gabinetes);
+  }
+
+  async function renombrarGabinete(g: GabineteUI) {
+    const nombre = (nombresBorrador[g.id] ?? '').trim();
+    if (!nombre) {
+      setMensaje('El nombre del gabinete no puede estar vacío.');
+      return;
+    }
+    setMensaje(null);
+    const data = await api<{ ok: boolean; error?: string; gabinetes?: GabineteUI[] }>(
+      '/api/clinicas/gabinetes',
+      { method: 'PATCH', body: JSON.stringify({ id: g.id, nombre }) }
+    );
+    if (!data.ok) {
+      setMensaje(data.error || 'No se pudo guardar el nombre del gabinete.');
+      return;
+    }
+    aplicarGabinetes(data.gabinetes);
+  }
+
+  async function quitarGabinete(g: GabineteUI) {
+    setMensaje(null);
+    const data = await api<{ ok: boolean; error?: string; gabinetes?: GabineteUI[] }>(
+      `/api/clinicas/gabinetes?id=${encodeURIComponent(g.id)}`,
+      { method: 'DELETE' }
+    );
+    if (!data.ok) {
+      setMensaje(data.error || 'No se pudo quitar el gabinete.');
+      return;
+    }
+    aplicarGabinetes(data.gabinetes);
   }
 
   const listaVisible: ClinicaAPI[] = clinicas as ClinicaAPI[];
@@ -316,6 +516,8 @@ export function SeccionClinicasGestor() {
             const esActiva = cli.id === clinicaActivaId;
             const habilitada = cli.activa !== false;
             const estaEditando = editandoId === cli.id;
+            const editandoHorario = editandoHorarioId === cli.id;
+            const editandoGabinetes = editandoGabinetesId === cli.id;
 
             return (
               <div
@@ -375,6 +577,44 @@ export function SeccionClinicasGestor() {
                       ✎
                     </button>
 
+                    <button
+                      type="button"
+                      onClick={() => (editandoGabinetes ? cerrarGabinetes() : void abrirGabinetes(cli))}
+                      title="Gabinetes: añadir, quitar y renombrar"
+                      aria-label={`Gabinetes de ${cli.nombre}`}
+                      style={{
+                        padding: '3px 7px',
+                        borderRadius: '6px',
+                        border: editandoGabinetes ? '1.5px solid #7c3aed' : '1px solid #e9d5ff',
+                        backgroundColor: editandoGabinetes ? '#f5f3ff' : '#ffffff',
+                        color: editandoGabinetes ? '#6d28d9' : '#0f172a',
+                        fontSize: '12px',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      🪑
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => abrirEditorHorario(cli)}
+                      title="Horario semanal (seguido o partido, 15 min)"
+                      aria-label={`Horario de ${cli.nombre}`}
+                      style={{
+                        padding: '3px 7px',
+                        borderRadius: '6px',
+                        border: '1px solid #bbf7d0',
+                        backgroundColor: editandoHorarioId === cli.id ? '#f0fdf4' : '#ffffff',
+                        color: '#166534',
+                        fontSize: '12px',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      🕒
+                    </button>
+
                     {listaVisible.length > 1 && (
                       <button
                         type="button"
@@ -398,7 +638,381 @@ export function SeccionClinicasGestor() {
                   </div>
                 </div>
 
-                {estaEditando ? (
+                {editandoHorario ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <div style={{ fontSize: '11px', color: '#64748b' }}>
+                      Horario semanal: marca los días abiertos y elige jornada
+                      seguida o partida. Horas en pasos de 15 minutos.
+                    </div>
+                    {DIAS_SEMANA.map(({ dia, etiqueta }) => {
+                      const fila = horarioBorrador.find((h) => h.dia === dia);
+                      const tramos: TramoHorario[] = fila?.tramos ?? [];
+                      const abierto = tramos.length > 0;
+                      const partido = tramos.length === 2;
+                      const t1 = tramos[0] ?? { desde: '09:00', hasta: '20:00' };
+                      const t2 = tramos[1] ?? { desde: '16:00', hasta: '20:00' };
+                      return (
+                        <div
+                          key={dia}
+                          style={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '4px 0',
+                            borderBottom: '1px solid #f1f5f9',
+                          }}
+                        >
+                          <label
+                            style={{
+                              display: 'flex',
+                              gap: '5px',
+                              alignItems: 'center',
+                              fontSize: '12px',
+                              fontWeight: 700,
+                              color: '#1f2937',
+                              width: '96px',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={abierto}
+                              onChange={(e) =>
+                                cambiarTramosDia(dia, e.target.checked ? [t1] : [])
+                              }
+                              aria-label={`${etiqueta} abierto`}
+                            />
+                            {etiqueta}
+                          </label>
+                          {abierto ? (
+                            <>
+                              <select
+                                value={partido ? 'partido' : 'seguido'}
+                                onChange={(e) =>
+                                  cambiarTramosDia(
+                                    dia,
+                                    e.target.value === 'partido' ? [t1, t2] : [t1]
+                                  )
+                                }
+                                aria-label={`Tipo de jornada del ${etiqueta}`}
+                                style={selectHoraStyle}
+                              >
+                                <option value="seguido">Seguido</option>
+                                <option value="partido">Partido</option>
+                              </select>
+                              <span style={{ fontSize: '11px', color: '#94a3b8' }}>de</span>
+                              <select
+                                value={t1.desde}
+                                onChange={(e) =>
+                                  cambiarTramosDia(dia, [
+                                    { desde: e.target.value, hasta: t1.hasta },
+                                    ...(partido ? [t2] : []),
+                                  ])
+                                }
+                                aria-label={`Inicio de jornada del ${etiqueta}`}
+                                style={selectHoraStyle}
+                              >
+                                {OPCIONES_HORA.map((o) => (
+                                  <option key={o} value={o}>
+                                    {o}
+                                  </option>
+                                ))}
+                              </select>
+                              <span style={{ fontSize: '11px', color: '#94a3b8' }}>a</span>
+                              <select
+                                value={t1.hasta}
+                                onChange={(e) =>
+                                  cambiarTramosDia(dia, [
+                                    { desde: t1.desde, hasta: e.target.value },
+                                    ...(partido ? [t2] : []),
+                                  ])
+                                }
+                                aria-label={`Fin de jornada del ${etiqueta}`}
+                                style={selectHoraStyle}
+                              >
+                                {OPCIONES_HORA.map((o) => (
+                                  <option key={o} value={o}>
+                                    {o}
+                                  </option>
+                                ))}
+                              </select>
+                              {partido && (
+                                <>
+                                  <span style={{ fontSize: '11px', color: '#94a3b8' }}>y de</span>
+                                  <select
+                                    value={t2.desde}
+                                    onChange={(e) =>
+                                      cambiarTramosDia(dia, [
+                                        t1,
+                                        { desde: e.target.value, hasta: t2.hasta },
+                                      ])
+                                    }
+                                    aria-label={`Inicio de la segunda jornada del ${etiqueta}`}
+                                    style={selectHoraStyle}
+                                  >
+                                    {OPCIONES_HORA.map((o) => (
+                                      <option key={o} value={o}>
+                                        {o}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <span style={{ fontSize: '11px', color: '#94a3b8' }}>a</span>
+                                  <select
+                                    value={t2.hasta}
+                                    onChange={(e) =>
+                                      cambiarTramosDia(dia, [
+                                        t1,
+                                        { desde: t2.desde, hasta: e.target.value },
+                                      ])
+                                    }
+                                    aria-label={`Fin de la segunda jornada del ${etiqueta}`}
+                                    style={selectHoraStyle}
+                                  >
+                                    {OPCIONES_HORA.map((o) => (
+                                      <option key={o} value={o}>
+                                        {o}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </>
+                              )}
+                            </>
+                          ) : (
+                            <span style={{ fontSize: '11px', color: '#94a3b8' }}>Cerrado</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                    <div style={{ display: 'flex', gap: '6px', marginTop: '6px' }}>
+                      <button
+                        type="button"
+                        onClick={() => void guardarHorario(cli.id)}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: '6px',
+                          border: 'none',
+                          backgroundColor: '#0e848d',
+                          color: '#ffffff',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Guardar horario
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditandoHorarioId(null)}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: '6px',
+                          border: '1px solid #cbd5e1',
+                          backgroundColor: '#ffffff',
+                          color: '#334155',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                ) : editandoGabinetes ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <div
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 800,
+                        color: '#7c3aed',
+                        letterSpacing: '0.8px',
+                      }}
+                    >
+                      GABINETES · {cli.nombre.toUpperCase()}
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#64748b' }}>
+                      Añade gabinetes, renómbralos (✓) o quítalos (✕). Los que ya
+                      tienen citas se archivan en vez de borrarse para no perder
+                      el histórico.
+                    </div>
+
+                    {cargandoGabinetes ? (
+                      <div style={{ fontSize: '12px', color: '#94a3b8' }}>
+                        Cargando gabinetes...
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        {gabinetesLista.map((g) => {
+                          const borrador = nombresBorrador[g.id] ?? g.nombre;
+                          const modificado =
+                            borrador.trim() !== g.nombre && borrador.trim() !== '';
+                          return (
+                            <div
+                              key={g.id}
+                              style={{
+                                display: 'flex',
+                                gap: '6px',
+                                alignItems: 'center',
+                                flexWrap: 'wrap',
+                                padding: '4px 6px',
+                                borderRadius: '6px',
+                                border: '1px solid #ede9fe',
+                                backgroundColor: '#faf5ff',
+                              }}
+                            >
+                              <input
+                                value={borrador}
+                                onChange={(e) =>
+                                  setNombresBorrador((prev) => ({
+                                    ...prev,
+                                    [g.id]: e.target.value,
+                                  }))
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' && modificado)
+                                    void renombrarGabinete(g);
+                                }}
+                                aria-label={`Nombre del gabinete ${g.nombre}`}
+                                maxLength={80}
+                                style={{
+                                  flex: '1 1 120px',
+                                  padding: '6px 8px',
+                                  borderRadius: '6px',
+                                  border: '1px solid #d8b4fe',
+                                  fontSize: '12px',
+                                }}
+                              />
+                              <span
+                                title={`${g.citas} cita(s) asignadas a este gabinete`}
+                                style={{
+                                  fontSize: '11px',
+                                  fontWeight: 700,
+                                  color: g.citas > 0 ? '#b45309' : '#94a3b8',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {g.citas} cita{g.citas === 1 ? '' : 's'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => void renombrarGabinete(g)}
+                                disabled={!modificado}
+                                title={
+                                  modificado
+                                    ? 'Guardar el nuevo nombre'
+                                    : 'Cambia el nombre para guardarlo'
+                                }
+                                aria-label={`Guardar nombre del gabinete ${g.nombre}`}
+                                style={{
+                                  padding: '3px 8px',
+                                  borderRadius: '6px',
+                                  border: '1px solid #a78bfa',
+                                  backgroundColor: modificado ? '#7c3aed' : '#ffffff',
+                                  color: modificado ? '#ffffff' : '#c4b5fd',
+                                  fontSize: '12px',
+                                  fontWeight: 800,
+                                  cursor: modificado ? 'pointer' : 'default',
+                                }}
+                              >
+                                ✓
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void quitarGabinete(g)}
+                                title={
+                                  g.citas > 0
+                                    ? `Archivar (tiene ${g.citas} cita(s) en el histórico)`
+                                    : 'Quitar gabinete'
+                                }
+                                aria-label={`Quitar gabinete ${g.nombre}`}
+                                style={{
+                                  padding: '3px 8px',
+                                  borderRadius: '6px',
+                                  border: '1px solid #fecaca',
+                                  backgroundColor: '#fef2f2',
+                                  color: '#b91c1c',
+                                  fontSize: '12px',
+                                  fontWeight: 800,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          );
+                        })}
+                        {gabinetesLista.length === 0 && (
+                          <div style={{ fontSize: '12px', color: '#94a3b8' }}>
+                            Sin gabinetes: añade el primero abajo.
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div
+                      style={{
+                        display: 'flex',
+                        gap: '6px',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <input
+                        value={nuevoGabineteNombre}
+                        onChange={(e) => setNuevoGabineteNombre(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void anadirGabinete(cli.id);
+                          }
+                        }}
+                        placeholder="Nombre (opcional, ej. Gabinete 3)"
+                        maxLength={80}
+                        aria-label="Nombre del nuevo gabinete"
+                        style={{
+                          flex: '1 1 140px',
+                          padding: '6px 8px',
+                          borderRadius: '6px',
+                          border: '1px solid #cbd5e1',
+                          fontSize: '12px',
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void anadirGabinete(cli.id)}
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: '6px',
+                          border: 'none',
+                          backgroundColor: '#7c3aed',
+                          color: '#ffffff',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        + Añadir gabinete
+                      </button>
+                      <button
+                        type="button"
+                        onClick={cerrarGabinetes}
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: '6px',
+                          border: '1px solid #cbd5e1',
+                          backgroundColor: '#ffffff',
+                          color: '#334155',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Hecho
+                      </button>
+                    </div>
+                  </div>
+                ) : estaEditando ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                     <input
                       value={editNombre}
@@ -494,7 +1108,9 @@ export function SeccionClinicasGestor() {
                     </div>
 
                     <div style={{ fontSize: '12px', color: '#475569' }}>
-                      Horario: {cli.horaInicio ?? 9}:00 – {cli.horaFin ?? 20}:00
+                      Horario:{' '}
+                      {resumenHorarioSemanal(cli.horarioSemanal) ||
+                        `${cli.horaInicio ?? 9}:00 – ${cli.horaFin ?? 20}:00`}
                     </div>
 
                     <div style={{ fontSize: '11px', color: '#64748b' }}>

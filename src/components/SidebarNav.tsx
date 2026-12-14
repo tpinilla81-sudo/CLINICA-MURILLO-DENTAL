@@ -22,12 +22,16 @@ const SECCION_LINKS_PROFESIONAL: {
   { seccion: 'agenda', href: '/agenda', label: 'Agenda', tag: 'Citas' },
   { seccion: 'pacientes', href: '/pacientes', label: 'Pacientes', tag: null },
   { seccion: 'presupuestos', href: '/presupuestos', label: 'Presupuestos', tag: null },
+  { seccion: 'proceso', href: '/proceso', label: 'Proceso', tag: 'Tratamiento' },
+  { seccion: 'catalogo', href: '/catalogo', label: 'Catálogo', tag: null },
+  { seccion: 'facturacion', href: '/facturacion', label: 'Facturación', tag: null },
+  { seccion: 'inventario', href: '/inventario', label: 'Inventario', tag: null },
   { seccion: 'operativa', href: '/operativa', label: 'Operativa', tag: null },
 ];
 
 const GESTOR_NAV_LINKS: {
   href: string;
-  tab?: 'clinicas' | 'profesionales';
+  tab?: 'clinicas' | 'profesionales' | 'calendario' | 'plantillas' | 'auditoria';
   label: string;
   tag: string | null;
 }[] = [
@@ -38,6 +42,23 @@ const GESTOR_NAV_LINKS: {
     label: 'Profesionales',
     tag: null,
   },
+  { href: '/gestor?tab=calendario', tab: 'calendario', label: 'Calendario', tag: 'Festivos' },
+  {
+    href: '/gestor?tab=plantillas',
+    tab: 'plantillas',
+    label: 'Consentimientos',
+    tag: 'Plantillas',
+  },
+  {
+    href: '/gestor?tab=auditoria',
+    tab: 'auditoria',
+    label: 'Auditoría',
+    tag: 'RGPD',
+  },
+  { href: '/catalogo', label: 'Catálogo', tag: 'Tratamientos' },
+  { href: '/proceso', label: 'Proceso', tag: null },
+  { href: '/facturacion', label: 'Facturación', tag: null },
+  { href: '/inventario', label: 'Inventario', tag: null },
   { href: '/agenda', label: 'Agenda', tag: 'Citas' },
 ];
 
@@ -47,14 +68,26 @@ export function SidebarNav() {
   const { clinicas, clinicaActivaId, seleccionarClinica } = useClinicaActiva();
 
   const [collapsed, setCollapsed] = useState(false);
-  const [tabActual, setTabActual] = useState<string>('clinicas');
+  const [tabActual, setTabActual] = useState<
+    'clinicas' | 'profesionales' | 'calendario' | 'plantillas' | 'auditoria'
+  >('clinicas');
 
   useEffect(() => {
     const leerTab = () => {
       try {
         const params = new URLSearchParams(window.location.search);
         const tab = params.get('tab');
-        setTabActual(tab === 'profesionales' ? 'profesionales' : 'clinicas');
+        setTabActual(
+          tab === 'profesionales'
+            ? 'profesionales'
+            : tab === 'calendario'
+              ? 'calendario'
+              : tab === 'plantillas'
+                ? 'plantillas'
+                : tab === 'auditoria'
+                  ? 'auditoria'
+                  : 'clinicas'
+        );
       } catch {
         setTabActual('clinicas');
       }
@@ -86,7 +119,9 @@ export function SidebarNav() {
     window.location.assign('/');
   }
 
-  function seleccionarTabGestor(tab: 'clinicas' | 'profesionales') {
+  function seleccionarTabGestor(
+    tab: 'clinicas' | 'profesionales' | 'calendario' | 'plantillas' | 'auditoria'
+  ) {
     setTabActual(tab);
     try {
       const url = new URL(window.location.href);
@@ -99,7 +134,10 @@ export function SidebarNav() {
     }
   }
 
-  if (pathname === '/' || !sesion) {
+  // El kiosco de firma (/tablet-firma) es una pantalla de paciente: nunca
+  // muestra menús ni navegación, AUNQUE el navegador tenga una sesión de
+  // gestor/profesional abierta (p. ej. si alguien la dejó iniciada).
+  if (pathname === '/' || pathname?.startsWith('/tablet-firma') || !sesion) {
     return null;
   }
 

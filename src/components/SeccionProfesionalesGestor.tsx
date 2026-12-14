@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { useClinicaActiva } from '@/hooks/useClinicaActiva';
+import CalendarioVacacionesEquipo from '@/components/CalendarioVacacionesEquipo';
 
 /**
  * Cuentas y permisos del equipo. Interfaz idéntica; ahora cada cambio se
@@ -9,7 +10,16 @@ import { useClinicaActiva } from '@/hooks/useClinicaActiva';
  * La contraseña inicial pasa a ser obligatoria porque el login la verifica.
  */
 
-type SeccionIndice = 'agenda' | 'pacientes' | 'presupuestos' | 'operativa' | 'clinicas';
+type SeccionIndice =
+  | 'agenda'
+  | 'pacientes'
+  | 'presupuestos'
+  | 'operativa'
+  | 'clinicas'
+  | 'catalogo'
+  | 'inventario'
+  | 'facturacion'
+  | 'proceso';
 
 const SECCIONES_DISPONIBLES: { id: SeccionIndice; titulo: string }[] = [
   { id: 'agenda', titulo: 'Agenda' },
@@ -17,6 +27,10 @@ const SECCIONES_DISPONIBLES: { id: SeccionIndice; titulo: string }[] = [
   { id: 'presupuestos', titulo: 'Presupuestos' },
   { id: 'operativa', titulo: 'Operativa' },
   { id: 'clinicas', titulo: 'Clínicas' },
+  { id: 'catalogo', titulo: 'Catálogo' },
+  { id: 'inventario', titulo: 'Inventario' },
+  { id: 'facturacion', titulo: 'Facturación' },
+  { id: 'proceso', titulo: 'Proceso' },
 ];
 
 interface CuentaUI {
@@ -29,6 +43,37 @@ interface CuentaUI {
   clinicasPermitidas: string[];
   seccionesPermitidas: string[];
   email: string;
+  telefono?: string;
+}
+
+interface AusenciaUI {
+  id: string;
+  usuarioId: string;
+  usuarioNombre: string;
+  tipo: string;
+  tipoEtiqueta: string;
+  fechaInicio: string; // YYYY-MM-DD
+  fechaFin: string; // YYYY-MM-DD
+  estado: string;
+  motivo: string | null;
+}
+
+const TIPOS_AUSENCIA: { id: string; etiqueta: string; color: string; bg: string; borde: string }[] = [
+  { id: 'VACACIONES', etiqueta: 'Vacaciones', color: '#b45309', bg: '#fffbeb', borde: '#fde68a' },
+  { id: 'BAJA_MEDICA', etiqueta: 'Baja médica', color: '#b91c1c', bg: '#fef2f2', borde: '#fecaca' },
+  { id: 'ASUNTO_PROPIO', etiqueta: 'Asunto propio', color: '#0369a1', bg: '#e0f2fe', borde: '#bae6fd' },
+  { id: 'FORMACION', etiqueta: 'Formación', color: '#15803d', bg: '#f0fdf4', borde: '#bbf7d0' },
+];
+
+function fechaHoyISO(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function formatearFechaCorta(iso: string): string {
+  const d = new Date(`${iso}T12:00:00`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
 const inputStyle: React.CSSProperties = {
@@ -49,10 +94,24 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
 export function SeccionProfesionalesGestor() {
   const { clinicas } = useClinicaActiva();
   const [cuentas, setCuentas] = useState<CuentaUI[]>([]);
+  const [ausencias, setAusencias] = useState<AusenciaUI[]>([]);
+  const [ausenciaAbiertaId, setAusenciaAbiertaId] = useState<string | null>(null);
+
+  // Subsecciones: gestión del equipo o calendario de vacaciones global.
+  const [subseccion, setSubseccion] = useState<'equipo' | 'calendario'>('equipo');
+
+  // Alta nueva ausencia (por profesional)
+  const [nuevoTipoAusencia, setNuevoTipoAusencia] = useState('VACACIONES');
+  const [nuevaAusenciaInicio, setNuevaAusenciaInicio] = useState('');
+  const [nuevaAusenciaFin, setNuevaAusenciaFin] = useState('');
+  const [nuevoMotivoAusencia, setNuevoMotivoAusencia] = useState('');
+  const [guardandoAusencia, setGuardandoAusencia] = useState(false);
 
   // Alta nuevo profesional
   const [nombre, setNombre] = useState('');
   const [especialidadOrCargo, setEspecialidadOrCargo] = useState('Odontología General');
+  const [telefono, setTelefono] = useState('');
+  const [email, setEmail] = useState('');
   const [rol, setRol] = useState<'GESTOR' | 'PROFESIONAL'>('PROFESIONAL');
   const [password, setPassword] = useState('');
   const [clinicaId, setClinicaId] = useState<string>('');
@@ -61,6 +120,8 @@ export function SeccionProfesionalesGestor() {
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [editNombre, setEditNombre] = useState('');
   const [editEspecialidad, setEditEspecialidad] = useState('');
+  const [editTelefono, setEditTelefono] = useState('');
+  const [editEmail, setEditEmail] = useState('');
   const [editRol, setEditRol] = useState<'GESTOR' | 'PROFESIONAL'>('PROFESIONAL');
   const [editPassword, setEditPassword] = useState('');
 
@@ -73,9 +134,17 @@ export function SeccionProfesionalesGestor() {
     }
   }, []);
 
+  const cargarAusencias = useCallback(async () => {
+    const data = await api<{ ok: boolean; ausencias?: AusenciaUI[] }>('/api/ausencias');
+    if (data.ok && Array.isArray(data.ausencias)) {
+      setAusencias(data.ausencias);
+    }
+  }, []);
+
   useEffect(() => {
     void cargarCuentas();
-  }, [cargarCuentas]);
+    void cargarAusencias();
+  }, [cargarCuentas, cargarAusencias]);
 
   useEffect(() => {
     if (clinicas.length > 0) {
@@ -102,6 +171,8 @@ export function SeccionProfesionalesGestor() {
         body: JSON.stringify({
           nombre: nombre.trim(),
           especialidadOrCargo: especialidadOrCargo.trim(),
+          telefono: telefono.trim(),
+          email: email.trim(),
           rol,
           password: password.trim(),
           clinicasPermitidas:
@@ -124,6 +195,8 @@ export function SeccionProfesionalesGestor() {
     }
 
     setNombre('');
+    setTelefono('');
+    setEmail('');
     setPassword('');
     setMensaje(
       data.usuario?.tienePassword
@@ -137,6 +210,8 @@ export function SeccionProfesionalesGestor() {
     setEditandoId(cta.id);
     setEditNombre(cta.nombre || '');
     setEditEspecialidad(cta.especialidadOrCargo || '');
+    setEditTelefono(cta.telefono || '');
+    setEditEmail(cta.email || '');
     setEditRol(cta.rol);
     setEditPassword('');
     setMensaje(null);
@@ -158,6 +233,8 @@ export function SeccionProfesionalesGestor() {
         id,
         nombre: editNombre.trim(),
         especialidadOrCargo: editEspecialidad.trim(),
+        telefono: editTelefono.trim(),
+        email: editEmail.trim(),
         rol: editRol,
         ...(editPassword.trim() ? { password: editPassword.trim() } : {}),
       }),
@@ -180,6 +257,20 @@ export function SeccionProfesionalesGestor() {
     );
     if (!data.ok) {
       setMensaje(data.error || 'No se pudo desactivar la cuenta.');
+      return;
+    }
+    if (editandoId === id) setEditandoId(null);
+    await cargarCuentas();
+  }
+
+  async function handleReactivarProfesional(id: string) {
+    setMensaje(null);
+    const data = await api<{ ok: boolean; error?: string }>('/api/usuarios', {
+      method: 'PATCH',
+      body: JSON.stringify({ id, activo: true }),
+    });
+    if (!data.ok) {
+      setMensaje(data.error || 'No se pudo reactivar la cuenta.');
       return;
     }
     if (editandoId === id) setEditandoId(null);
@@ -230,8 +321,126 @@ export function SeccionProfesionalesGestor() {
     }
   }
 
+  function ausenciasDe(usuarioId: string): AusenciaUI[] {
+    return ausencias.filter((a) => a.usuarioId === usuarioId);
+  }
+
+  /** Ausencia vigente hoy (para la pastilla AUSENTE de la tarjeta). */
+  function ausenciaVigente(usuarioId: string): AusenciaUI | undefined {
+    const hoy = fechaHoyISO();
+    return ausenciasDe(usuarioId).find(
+      (a) => a.estado === 'APROBADA' && a.fechaInicio <= hoy && a.fechaFin >= hoy
+    );
+  }
+
+  async function anadirAusencia(usuarioId: string) {
+    setMensaje(null);
+    if (!nuevaAusenciaInicio || !nuevaAusenciaFin) {
+      setMensaje('Indica la fecha de inicio y de fin de la ausencia.');
+      return;
+    }
+    if (nuevaAusenciaFin < nuevaAusenciaInicio) {
+      setMensaje('La fecha de fin no puede ser anterior a la de inicio.');
+      return;
+    }
+    setGuardandoAusencia(true);
+    try {
+      const data = await api<{ ok: boolean; error?: string }>('/api/ausencias', {
+        method: 'POST',
+        body: JSON.stringify({
+          usuarioId,
+          tipo: nuevoTipoAusencia,
+          fechaInicio: nuevaAusenciaInicio,
+          fechaFin: nuevaAusenciaFin,
+          motivo: nuevoMotivoAusencia.trim(),
+        }),
+      });
+      if (!data.ok) {
+        setMensaje(data.error || 'No se pudo registrar la ausencia.');
+        return;
+      }
+      setNuevaAusenciaInicio('');
+      setNuevaAusenciaFin('');
+      setNuevoMotivoAusencia('');
+      setMensaje('Ausencia registrada: la agenda pedirá confirmación antes de citar en esas fechas.');
+      await cargarAusencias();
+    } finally {
+      setGuardandoAusencia(false);
+    }
+  }
+
+  async function eliminarAusencia(id: string) {
+    setMensaje(null);
+    const data = await api<{ ok: boolean; error?: string }>(
+      `/api/ausencias?id=${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    );
+    if (!data.ok) {
+      setMensaje(data.error || 'No se pudo eliminar la ausencia.');
+      return;
+    }
+    setMensaje('Ausencia eliminada.');
+    await cargarAusencias();
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '16px', width: '100%' }}>
+      {/* Pestañas de la sección Profesionales */}
+      <div
+        style={{
+          display: 'flex',
+          gap: '8px',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+        }}
+      >
+        {[
+          { id: 'equipo', titulo: 'Equipo y cuentas' },
+          { id: 'calendario', titulo: 'Calendario de vacaciones' },
+        ].map((tab) => {
+          const activa = subseccion === (tab.id as 'equipo' | 'calendario');
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setSubseccion(tab.id as 'equipo' | 'calendario')}
+              style={{
+                padding: '9px 16px',
+                borderRadius: '999px',
+                border: activa
+                  ? tab.id === 'calendario'
+                    ? '2px solid #b45309'
+                    : '2px solid #0e848d'
+                  : '1px solid #cbd5e1',
+                backgroundColor: activa
+                  ? tab.id === 'calendario'
+                    ? '#fffbeb'
+                    : '#eef7f9'
+                  : '#ffffff',
+                color: activa ? (tab.id === 'calendario' ? '#b45309' : '#0e848d') : '#475569',
+                fontSize: '13px',
+                fontWeight: 800,
+                cursor: 'pointer',
+              }}
+            >
+              {tab.id === 'calendario' ? '🗓 ' : '👥 '}
+              {tab.titulo}
+            </button>
+          );
+        })}
+        <div style={{ fontSize: '11px', color: '#64748b' }}>
+          {subseccion === 'calendario'
+            ? 'Vacaciones de todo el equipo de un vistazo: pinta días a clic o arrastrando.'
+            : 'Altas, permisos, clínicas y ausencias por profesional.'}
+        </div>
+      </div>
+
+      {subseccion === 'calendario' ? (
+        <CalendarioVacacionesEquipo
+          profesionales={cuentas.map((c) => ({ id: c.id, nombre: c.nombre, activo: c.activo }))}
+        />
+      ) : (
+        <>
       <div
         style={{
           backgroundColor: '#ffffff',
@@ -290,6 +499,20 @@ export function SeccionProfesionalesGestor() {
             value={especialidadOrCargo}
             onChange={(e) => setEspecialidadOrCargo(e.target.value)}
             style={inputStyle}
+          />
+          <input
+            placeholder="Teléfono de contacto"
+            value={telefono}
+            onChange={(e) => setTelefono(e.target.value)}
+            style={inputStyle}
+            title="Teléfono para poder localizar al profesional si hiciera falta"
+          />
+          <input
+            placeholder="Email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            style={inputStyle}
+            title="Correo de contacto del profesional; si se deja vacío se genera uno interno"
           />
           <select
             value={rol}
@@ -353,6 +576,12 @@ export function SeccionProfesionalesGestor() {
         <h3 style={{ margin: 0, fontSize: '16px', color: '#0f172a' }}>
           Profesionales dados de alta ({cuentas.length})
         </h3>
+        <div style={{ fontSize: '12px', color: '#5b6b73' }}>
+          Las vacaciones y ausencias se gestionan dentro de cada profesional
+          (botón «Vacaciones» de su tarjeta) o a golpe de clic en la pestaña
+          «Calendario de vacaciones». Mientras duren, la agenda pedirá
+          confirmación antes de permitir citarle.
+        </div>
 
         <div
           style={{
@@ -365,6 +594,9 @@ export function SeccionProfesionalesGestor() {
             const clis = Array.isArray(cta.clinicasPermitidas) ? cta.clinicasPermitidas : [];
             const secs = Array.isArray(cta.seccionesPermitidas) ? cta.seccionesPermitidas : [];
             const estaEditando = editandoId === cta.id;
+            const vigente = ausenciaVigente(cta.id);
+            const abiertas = ausenciaAbiertaId === cta.id;
+            const susAusencias = ausenciasDe(cta.id);
 
             return (
               <div
@@ -409,9 +641,58 @@ export function SeccionProfesionalesGestor() {
                         INACTIVA
                       </span>
                     )}
+                    {vigente && (
+                      <span
+                        title={`${vigente.tipoEtiqueta} del ${vigente.fechaInicio} al ${vigente.fechaFin}`}
+                        style={{
+                          marginLeft: '6px',
+                          fontSize: '10px',
+                          fontWeight: 800,
+                          color: '#b45309',
+                          backgroundColor: '#fffbeb',
+                          border: '1px solid #fde68a',
+                          padding: '1px 6px',
+                          borderRadius: '999px',
+                        }}
+                      >
+                        {vigente.tipoEtiqueta.toUpperCase()} HASTA {vigente.fechaFin}
+                      </span>
+                    )}
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAusenciaAbiertaId((prev) => (prev === cta.id ? null : cta.id))
+                      }
+                      title="Vacaciones y ausencias"
+                      aria-label={`Vacaciones de ${cta.nombre}`}
+                      style={{
+                        padding: '3px 7px',
+                        borderRadius: '6px',
+                        border: abiertas
+                          ? '1.5px solid #b45309'
+                          : vigente
+                            ? '1.5px solid #fde68a'
+                            : '1px solid #cbd5e1',
+                        backgroundColor: abiertas
+                          ? '#fffbeb'
+                          : vigente
+                            ? '#fffbeb'
+                            : '#ffffff',
+                        color: abiertas || vigente ? '#b45309' : '#0f172a',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Vacaciones
+                      {susAusencias.filter((a) => a.fechaFin >= fechaHoyISO()).length > 0
+                        ? ` (${susAusencias.filter((a) => a.fechaFin >= fechaHoyISO()).length})`
+                        : ''}
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => (estaEditando ? cancelarEdicion() : iniciarEdicion(cta))}
@@ -451,6 +732,26 @@ export function SeccionProfesionalesGestor() {
                         ✕
                       </button>
                     )}
+                    {!cta.activo && (
+                      <button
+                        type="button"
+                        onClick={() => void handleReactivarProfesional(cta.id)}
+                        title="Reactivar cuenta"
+                        aria-label={`Reactivar ${cta.nombre}`}
+                        style={{
+                          padding: '3px 7px',
+                          borderRadius: '6px',
+                          border: '1px solid #bbf7d0',
+                          backgroundColor: '#f0fdf4',
+                          color: '#15803d',
+                          fontSize: '12px',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        ↺
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -478,6 +779,20 @@ export function SeccionProfesionalesGestor() {
                       placeholder="Especialidad o cargo"
                       style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
                     />
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                      <input
+                        value={editTelefono}
+                        onChange={(e) => setEditTelefono(e.target.value)}
+                        placeholder="Teléfono de contacto"
+                        style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
+                      />
+                      <input
+                        value={editEmail}
+                        onChange={(e) => setEditEmail(e.target.value)}
+                        placeholder="Email (correo de acceso)"
+                        style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
+                      />
+                    </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
                       <select
                         value={editRol}
@@ -533,6 +848,7 @@ export function SeccionProfesionalesGestor() {
                 )}
 
                 <div style={{ fontSize: '11px', color: '#64748b' }}>
+                  {cta.telefono ? <>Tel: {cta.telefono} · </> : null}
                   Acceso: {cta.email} · {cta.tienePassword ? 'contraseña asignada' : 'sin contraseña'}
                 </div>
 
@@ -589,11 +905,160 @@ export function SeccionProfesionalesGestor() {
                     );
                   })}
                 </div>
+
+                {abiertas && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                      padding: '10px',
+                      borderRadius: '8px',
+                      backgroundColor: '#fffdf5',
+                      border: '1.5px solid #fde68a',
+                    }}
+                  >
+                    <div style={{ fontSize: '11px', fontWeight: 800, color: '#b45309', letterSpacing: '0.8px' }}>
+                      VACACIONES Y AUSENCIAS · {cta.nombre.toUpperCase()}
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#5b6b73' }}>
+                      Se registran como aprobadas: mientras duren, la agenda
+                      pedirá confirmación antes de permitir citarle.
+                    </div>
+
+                    {susAusencias.length === 0 ? (
+                      <div style={{ fontSize: '12px', color: '#64748b' }}>
+                        Sin ausencias registradas.
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        {susAusencias.map((a) => {
+                          const meta = TIPOS_AUSENCIA.find((t) => t.id === a.tipo);
+                          return (
+                            <div
+                              key={a.id}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                                padding: '5px 8px',
+                                borderRadius: '6px',
+                                border: `1px solid ${meta?.borde || '#fde68a'}`,
+                                backgroundColor: meta?.bg || '#fffbeb',
+                                flexWrap: 'wrap',
+                              }}
+                            >
+                              <span
+                                style={{
+                                  fontSize: '9px',
+                                  fontWeight: 800,
+                                  padding: '1px 6px',
+                                  borderRadius: '999px',
+                                  color: '#ffffff',
+                                  backgroundColor: meta?.color || '#b45309',
+                                  letterSpacing: '0.5px',
+                                }}
+                              >
+                                {a.tipoEtiqueta.toUpperCase()}
+                              </span>
+                              <span style={{ fontSize: '12px', fontWeight: 700, color: '#1f2937' }}>
+                                {formatearFechaCorta(a.fechaInicio)} → {formatearFechaCorta(a.fechaFin)}
+                              </span>
+                              {a.motivo && (
+                                <span style={{ fontSize: '11px', color: '#64748b' }}>· {a.motivo}</span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => void eliminarAusencia(a.id)}
+                                title="Eliminar ausencia"
+                                aria-label={`Eliminar ausencia de ${cta.nombre}`}
+                                style={{
+                                  marginLeft: 'auto',
+                                  padding: '2px 7px',
+                                  borderRadius: '6px',
+                                  border: '1px solid #fecaca',
+                                  backgroundColor: '#ffffff',
+                                  color: '#b91c1c',
+                                  fontWeight: 800,
+                                  cursor: 'pointer',
+                                  fontSize: '11px',
+                                }}
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))',
+                        gap: '6px',
+                      }}
+                    >
+                      <select
+                        aria-label="Tipo de ausencia"
+                        value={nuevoTipoAusencia}
+                        onChange={(e) => setNuevoTipoAusencia(e.target.value)}
+                        style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
+                      >
+                        {TIPOS_AUSENCIA.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.etiqueta}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="date"
+                        aria-label="Inicio de la ausencia"
+                        value={nuevaAusenciaInicio}
+                        onChange={(e) => setNuevaAusenciaInicio(e.target.value)}
+                        style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
+                      />
+                      <input
+                        type="date"
+                        aria-label="Fin de la ausencia"
+                        value={nuevaAusenciaFin}
+                        onChange={(e) => setNuevaAusenciaFin(e.target.value)}
+                        style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
+                      />
+                      <input
+                        placeholder="Motivo (opcional)"
+                        value={nuevoMotivoAusencia}
+                        onChange={(e) => setNuevoMotivoAusencia(e.target.value)}
+                        maxLength={200}
+                        style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
+                      />
+                      <button
+                        type="button"
+                        disabled={guardandoAusencia}
+                        onClick={() => void anadirAusencia(cta.id)}
+                        style={{
+                          padding: '7px 12px',
+                          borderRadius: '6px',
+                          border: 'none',
+                          backgroundColor: '#b45309',
+                          color: '#ffffff',
+                          fontWeight: 700,
+                          fontSize: '12px',
+                          cursor: guardandoAusencia ? 'wait' : 'pointer',
+                        }}
+                      >
+                        {guardandoAusencia ? 'Guardando...' : '+ Añadir ausencia'}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })}
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }
