@@ -37,6 +37,7 @@
     "@prisma/prisma7": "^7.10.1",
     "@types/node": "^22.10.2",
     "@types/pg": "^8.23.1",
+    "@types/react-dom": "^19.3.0",
     "eslint": "^9.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "tsx": "^4.19.2",
