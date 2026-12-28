@@ -8,7 +8,9 @@ import { registrarEventoAuditoria } from '@/lib/auditoria';
  * Edición de los DATOS del paciente (Pilar 02 + consentimientos):
  * - PATCH  { nombre?, apellidos?, dni?, fechaNacimiento?, telefono?,
  *            telefonoFijo?, email?, aceptaWhatsapp?, alergias?,
- *            medicacion?, direccion?, poblacion?, tutorNombre?, tutorDni? }
+ *            medicacion?, direccion?, poblacion?, provincia?,
+ *            codigoPostal?, seguroMedico?, observaciones?,
+ *            reclamaciones?, tutorNombre?, tutorDni? }
  *   Cualquier usuario con acceso a la sección pacientes (y a la clínica del
  *   paciente) puede corregir datos mal introducidos. En los campos
  *   opcionales, cadena vacía = limpiar el valor. Auditoría: PACIENTE_EDITADO
@@ -78,8 +80,14 @@ export async function PATCH(
       fechaNacimiento?: Date | null;
       alergias?: string | null;
       medicacion?: string | null;
+      antecedentesMed?: string | null;
       direccion?: string | null;
       poblacion?: string | null;
+      provincia?: string | null;
+      codigoPostal?: string | null;
+      seguroMedico?: string | null;
+      observaciones?: string | null;
+      reclamaciones?: string | null;
       tutorNombre?: string | null;
       tutorDni?: string | null;
     } = {};
@@ -149,12 +157,29 @@ export async function PATCH(
     if ('medicacion' in body) {
       datos.medicacion = recortar(body.medicacion, 300) || null;
     }
+    if ('antecedentesMed' in body) {
+      datos.antecedentesMed = recortar(body.antecedentesMed, 1000) || null;
+    }
     // Datos que se imprimen en los consentimientos informados (dirección,
     // población y tutor/representante legal). Cadena vacía = limpiar.
-    for (const campo of ['direccion', 'poblacion', 'tutorNombre', 'tutorDni'] as const) {
+    for (const campo of ['direccion', 'poblacion', 'provincia', 'tutorNombre', 'tutorDni'] as const) {
       if (campo in body) {
         datos[campo] = recortar(body[campo], campo === 'direccion' ? 200 : 120) || null;
       }
+    }
+    // Ficha del software anterior: código postal, seguro médico,
+    // observaciones administrativas y reclamaciones (notas de salud).
+    if ('codigoPostal' in body) {
+      datos.codigoPostal = recortar(body.codigoPostal, 12) || null;
+    }
+    if ('seguroMedico' in body) {
+      datos.seguroMedico = recortar(body.seguroMedico, 160) || null;
+    }
+    if ('observaciones' in body) {
+      datos.observaciones = recortar(body.observaciones, 1000) || null;
+    }
+    if ('reclamaciones' in body) {
+      datos.reclamaciones = recortar(body.reclamaciones, 2000) || null;
     }
 
     if (Object.keys(datos).length === 0) {
@@ -170,7 +195,8 @@ export async function PATCH(
       datos.dniNie !== undefined ||
       datos.fechaNacimiento !== undefined ||
       datos.alergias !== undefined ||
-      datos.medicacion !== undefined;
+      datos.medicacion !== undefined ||
+      datos.antecedentesMed !== undefined;
 
     const actualizado = await prisma.paciente.update({
       where: { id },
@@ -185,6 +211,7 @@ export async function PATCH(
       cambios.push(`nacimiento → ${datos.fechaNacimiento ? datos.fechaNacimiento.toISOString().slice(0, 10) : 'vacía'}`);
     if (datos.alergias !== undefined) cambios.push(`alergias → ${datos.alergias || 'ninguna'}`);
     if (datos.medicacion !== undefined) cambios.push(`medicación → ${datos.medicacion || 'ninguna'}`);
+    if (datos.antecedentesMed !== undefined) cambios.push('antecedentes');
     if (datos.telefonoMovil) cambios.push(`móvil ${datos.telefonoMovil}`);
     if (datos.telefonoFijo !== undefined) cambios.push(`fijo ${datos.telefonoFijo || 'vacío'}`);
     if (datos.email !== undefined) cambios.push(`email ${datos.email || 'vacío'}`);
@@ -192,6 +219,11 @@ export async function PATCH(
       cambios.push(`WhatsApp ${datos.aceptaWhatsapp ? 'sí' : 'no'}`);
     if (datos.direccion !== undefined) cambios.push(`dirección ${datos.direccion || 'vacía'}`);
     if (datos.poblacion !== undefined) cambios.push(`población ${datos.poblacion || 'vacía'}`);
+    if (datos.provincia !== undefined) cambios.push(`provincia ${datos.provincia || 'vacía'}`);
+    if (datos.codigoPostal !== undefined) cambios.push(`CP ${datos.codigoPostal || 'vacío'}`);
+    if (datos.seguroMedico !== undefined) cambios.push(`seguro ${datos.seguroMedico || 'sin seguro'}`);
+    if (datos.observaciones !== undefined) cambios.push('observaciones');
+    if (datos.reclamaciones !== undefined) cambios.push('reclamaciones');
     if (datos.tutorNombre !== undefined) cambios.push(`tutor ${datos.tutorNombre || 'vacío'}`);
     if (datos.tutorDni !== undefined) cambios.push(`DNI tutor ${datos.tutorDni || 'vacío'}`);
 

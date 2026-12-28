@@ -43,6 +43,18 @@ interface PlantillaUI {
   firmasHistoricas?: number;
 }
 
+interface ImportableUI {
+  id: string;
+  nombre: string;
+  descripcion?: string | null;
+  version: number;
+  archivoTipo: string;
+  archivoNombre: string;
+  esPdf: boolean;
+  yaImportada: boolean;
+  tratamientosNombres: string[];
+}
+
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
@@ -132,6 +144,10 @@ export function SeccionPlantillasGestor() {
   // Editor de huecos del PDF (qué datos se rellenan solos en cada firma)
   const [mapeandoId, setMapeandoId] = useState<string | null>(null);
 
+  // Importación desde la BD de consentimientos (documentos ya subidos)
+  const [importables, setImportables] = useState<ImportableUI[] | null>(null);
+  const [importandoId, setImportandoId] = useState<string | null>(null);
+
   const cargar = useCallback(async () => {
     setCargando(true);
     try {
@@ -150,6 +166,67 @@ export function SeccionPlantillasGestor() {
   useEffect(() => {
     void cargar();
   }, [cargar]);
+
+  // Documentos VIGENTES de la BD de consentimientos («Consentimientos»),
+  // para importarlos como plantilla sin re-subir el PDF a mano.
+  useEffect(() => {
+    let vigente = true;
+    (async () => {
+      try {
+        const data = await api<{ ok: boolean; importables?: ImportableUI[]; error?: string }>(
+          '/api/consentimientos/plantillas/importar-bd'
+        );
+        if (vigente) setImportables(data.ok && data.importables ? data.importables : []);
+      } catch {
+        if (vigente) setImportables([]);
+      }
+    })();
+    return () => {
+      vigente = false;
+    };
+  }, []);
+
+  const importarDeBd = async (d: ImportableUI) => {
+    if (importandoId) return;
+    setImportandoId(d.id);
+    setAviso(null);
+    try {
+      const data = await api<{
+        ok: boolean;
+        error?: string;
+        analisis?: { huecos: number; aplanados?: number; avisos?: string[] };
+        palabrasClave?: string[];
+      }>('/api/consentimientos/plantillas/importar-bd', {
+        method: 'POST',
+        body: JSON.stringify({ consentimientoId: d.id }),
+      });
+      if (!data.ok) {
+        setAviso(data.error || 'No se pudo importar el consentimiento.');
+        return;
+      }
+      const a = data.analisis;
+      setAviso(
+        `«${d.nombre}» importada de la BD como plantilla` +
+          (a ? ` · ${a.huecos} hueco(s) detectados` : '') +
+          (data.palabrasClave?.length ? ` · palabras clave: ${data.palabrasClave.join(', ')}` : '') +
+          '. Ya aparece abajo y se puede enviar a la tablet desde la ficha del paciente o la agenda.'
+      );
+      await cargar();
+      // Refresca la lista de importables para marcar la nueva como importada.
+      try {
+        const data2 = await api<{ ok: boolean; importables?: ImportableUI[] }>(
+          '/api/consentimientos/plantillas/importar-bd'
+        );
+        if (data2.ok && data2.importables) setImportables(data2.importables);
+      } catch {
+        // se mantiene la lista previa
+      }
+    } catch {
+      setAviso('No se pudo importar el consentimiento.');
+    } finally {
+      setImportandoId(null);
+    }
+  };
 
   const plantillasFiltradas = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
@@ -373,15 +450,16 @@ export function SeccionPlantillasGestor() {
           Plantillas de consentimientos
         </h1>
         <div style={{ fontSize: '12px', color: '#475569', lineHeight: 1.5 }}>
-          Registro central de los documentos originales. Sube aquí el PDF de cada consentimiento y la
-          app lo <strong>trata automáticamente al subirlo</strong>: aplana los formularios interactivos,
-          convierte casillas y líneas de relleno en ristras estándar «____», detecta los{' '}
-          <strong>huecos</strong> donde van los datos del paciente y comprueba que cada ristra quedó en
-          su sitio. El documento puede cambiar un poco: queda uniforme y la app lo rellena con
-          garantías. Define también los campos clínicos que rellenará recepción y las{' '}
-          <strong>palabras clave</strong> con las que la agenda preselecciona cada plantilla según el
-          motivo de la visita. Las tandas para la tablet se lanzan desde la ficha del paciente o al
-          pinchar una cita en la agenda.
+          Registro central de los documentos que <strong>se firman en la tablet</strong>: las tandas que
+          se preparan desde la ficha del paciente o desde una cita de la agenda salen de aquí. Sube el
+          PDF de cada consentimiento y la app lo <strong>trata automáticamente al subirlo</strong>:
+          aplana los formularios interactivos, convierte casillas y líneas de relleno en ristras
+          estándar «____», detecta los <strong>huecos</strong> donde van los datos del paciente y
+          comprueba que cada ristra quedó en su sitio. Define también los campos clínicos que
+          rellenará recepción y las <strong>palabras clave</strong> con las que la agenda
+          preselecciona cada plantilla según el motivo de la visita. Si el consentimiento ya está en
+          la sección <strong>Consentimientos (BD)</strong>, impórtalo con un clic — no hace falta
+          volver a subir el PDF.
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '10px', fontSize: '12px' }}>
           <span style={chipEstado('ACTIVA')}>{activas} activas</span>
@@ -405,6 +483,98 @@ export function SeccionPlantillasGestor() {
           }}
         >
           {aviso}
+        </div>
+      )}
+
+      {/* Importación desde la BD de consentimientos */}
+      {importables && importables.length > 0 && (
+        <div
+          style={{
+            backgroundColor: '#ffffff',
+            border: '1px solid #d6e3e7',
+            borderRadius: '12px',
+            padding: '16px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px',
+          }}
+        >
+          <div style={{ fontSize: '12px', fontWeight: 800, color: '#334155' }}>
+            IMPORTAR DESDE LA BD DE CONSENTIMIENTOS
+            <span style={{ fontWeight: 600, color: '#64748b', marginLeft: '8px' }}>
+              (documentos VIGENTES ya subidos en la sección «Consentimientos»)
+            </span>
+          </div>
+          <div style={{ fontSize: '11px', color: '#64748b', lineHeight: 1.5 }}>
+            Al importar, el PDF guardado en la BD pasa por el mismo tratamiento que una subida manual
+            (formularios aplanados, ristras «____», huecos detectados) y nace como plantilla ACTIVA
+            lista para enviarse a la tablet. Las palabras clave se rellenan con los tratamientos
+            enlazados; puedes ajustarlas después con «Editar».
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            {importables.map((d) => (
+              <div
+                key={d.id}
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  gap: '8px',
+                  fontSize: '12px',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '10px',
+                  padding: '8px 10px',
+                  backgroundColor: d.yaImportada ? '#f8fafc' : '#ffffff',
+                }}
+              >
+                <strong>{d.nombre}</strong>
+                <span style={{ color: '#64748b' }}>
+                  BD v{d.version} · {d.archivoNombre}
+                </span>
+                {d.tratamientosNombres.length > 0 && (
+                  <span style={{ color: '#64748b', fontSize: '11px' }}>
+                    · {d.tratamientosNombres.slice(0, 3).join(', ')}
+                    {d.tratamientosNombres.length > 3 ? '…' : ''}
+                  </span>
+                )}
+                <span style={{ flex: 1 }} />
+                {!d.esPdf ? (
+                  <span
+                    title="Las plantillas de firma solo admiten PDF"
+                    style={{
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      color: '#b45309',
+                    }}
+                  >
+                    No importable: no es PDF
+                  </span>
+                ) : d.yaImportada ? (
+                  <span style={{ fontSize: '11px', fontWeight: 700, color: '#047857' }}>
+                    ✓ Ya está en el registro de plantillas
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void importarDeBd(d)}
+                    disabled={importandoId !== null}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: '8px',
+                      border: '1px solid #0e848d',
+                      backgroundColor: importandoId === d.id ? '#e2e8f0' : '#eef7f9',
+                      color: '#09636a',
+                      fontSize: '11px',
+                      fontWeight: 800,
+                      cursor: importandoId === d.id ? 'wait' : 'pointer',
+                    }}
+                  >
+                    {importandoId === d.id ? 'Importando…' : 'Importar como plantilla'}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -549,7 +719,9 @@ export function SeccionPlantillasGestor() {
         ) : plantillasFiltradas.length === 0 ? (
           <div style={{ fontSize: '12px', color: '#64748b' }}>
             {plantillas.length === 0
-              ? 'Todavía no hay plantillas registradas. Sube el PDF limpio de tu primer consentimiento arriba.'
+              ? importables && importables.some((d) => d.esPdf && !d.yaImportada)
+                ? 'Todavía no hay plantillas. Tienes consentimientos en la BD listos para importar más arriba (un clic, sin re-subir el PDF); o sube el PDF limpio de un consentimiento nuevo abajo.'
+                : 'Todavía no hay plantillas. Sube el PDF limpio de tu primer consentimiento abajo.'
               : 'Ninguna plantilla coincide con la búsqueda.'}
           </div>
         ) : (

@@ -161,6 +161,10 @@ export default function SeccionCatalogo() {
   const [verInactivas, setVerInactivas] = useState(false);
   const [guardando, setGuardando] = useState(false);
 
+  // Tratamiento pendiente de eliminar (pregunta de seguridad previa).
+  const [eliminando, setEliminando] = useState<PrestacionUI | null>(null);
+  const [borrando, setBorrando] = useState(false);
+
   const [formulario, setFormulario] = useState<FormularioPrestacion | null>(null);
 
   const cargarCatalogo = useCallback(async () => {
@@ -319,6 +323,35 @@ export default function SeccionCatalogo() {
       await cargarCatalogo();
     } else {
       setAviso({ tipo: 'error', texto: data.error || 'No se pudo cambiar el estado.' });
+    }
+  }
+
+  // Eliminar de verdad (la X ✕ de la fila pide confirmación primero).
+  async function confirmarEliminar() {
+    if (!eliminando) return;
+    setBorrando(true);
+    try {
+      const res = await fetch(`/api/catalogo?id=${encodeURIComponent(eliminando.id)}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        setAviso({
+          tipo: 'ok',
+          texto: `«${eliminando.nombre}» (${eliminando.codigo}) eliminado del catálogo.`,
+        });
+        setEliminando(null);
+        await cargarCatalogo();
+      } else {
+        setAviso({
+          tipo: 'error',
+          texto: data.error || 'No se pudo eliminar el tratamiento.',
+        });
+      }
+    } catch {
+      setAviso({ tipo: 'error', texto: 'Error de conexión al eliminar.' });
+    } finally {
+      setBorrando(false);
     }
   }
 
@@ -853,6 +886,19 @@ export default function SeccionCatalogo() {
                         onClick={() => alternarActiva(p)}
                       >
                         {p.activo ? 'Desactivar' : 'Reactivar'}
+                      </button>{' '}
+                      <button
+                        type="button"
+                        style={{
+                          ...botonSuave,
+                          borderColor: '#fca5a5',
+                          color: '#b91c1c',
+                          backgroundColor: '#fef2f2',
+                        }}
+                        onClick={() => setEliminando(p)}
+                        title="Eliminar el tratamiento del catálogo (pide confirmación)"
+                      >
+                        Eliminar
                       </button>
                     </td>
                   </tr>
@@ -862,6 +908,98 @@ export default function SeccionCatalogo() {
           </div>
         )}
       </div>
+
+      {/* Pregunta de seguridad antes de eliminar un tratamiento */}
+      {eliminando && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Eliminar tratamiento ${eliminando.nombre}`}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'center',
+            padding: '24px 12px',
+            zIndex: 1200,
+            overflowY: 'auto',
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !borrando) setEliminando(null);
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              padding: '16px',
+              width: '100%',
+              maxWidth: '480px',
+              boxShadow: '0 20px 50px rgba(0,0,0,0.3)',
+              borderTop: '4px solid #b91c1c',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '12px',
+            }}
+          >
+            <div style={{ fontSize: '13px', fontWeight: 900, color: '#991b1b', letterSpacing: '0.6px' }}>
+              ELIMINAR TRATAMIENTO DEL CATÁLOGO
+            </div>
+
+            <div style={{ fontSize: '12px', color: '#1f2937', lineHeight: 1.6 }}>
+              ¿Seguro que quieres eliminar{' '}
+              <strong>«{eliminando.nombre}»</strong> ({eliminando.codigo} · {eliminando.categoria})?
+            </div>
+
+            <div style={{ fontSize: '11px', color: '#6b7280', lineHeight: 1.6 }}>
+              Esta acción es <strong>definitiva</strong> y no se puede deshacer. Los procesos de
+              tratamiento de pacientes que ya lo usan conservan su historial (nombre, código y
+              precio quedan guardados en cada item); solo desaparece del catálogo para nuevas
+              prescripciones. Si únicamente quieres dejar de usarlo temporalmente, mejor{' '}
+              <strong>Desactivar</strong>.
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+              <button
+                type="button"
+                style={{
+                  ...botonSuave,
+                  height: '32px',
+                  padding: '0 14px',
+                  fontSize: '12px',
+                  backgroundColor: '#ffffff',
+                  borderColor: '#cbd5e1',
+                  color: '#334155',
+                  fontWeight: 600,
+                }}
+                onClick={() => setEliminando(null)}
+                disabled={borrando}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                style={{
+                  ...botonSuave,
+                  height: '32px',
+                  padding: '0 14px',
+                  fontSize: '12px',
+                  color: '#ffffff',
+                  backgroundColor: borrando ? '#d4a0a0' : '#b91c1c',
+                  borderColor: '#991b1b',
+                  fontWeight: 700,
+                }}
+                onClick={() => void confirmarEliminar()}
+                disabled={borrando}
+              >
+                {borrando ? 'Eliminando…' : 'Sí, eliminar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

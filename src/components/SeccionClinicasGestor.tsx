@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState } from 'react';
 import { ClinicaResumen, useClinicaActiva } from '@/hooks/useClinicaActiva';
+import { useSesion } from '@/hooks/useSesion';
+import type { IdentidadEmpresa } from '@/lib/consentimientosBd';
 import {
   DIAS_SEMANA,
   DiaHorario,
@@ -13,7 +15,9 @@ import {
 /**
  * Gestión de clínicas del panel del gestor. Interfaz idéntica; el CRUD ahora
  * es persistente en PostgreSQL (/api/clinicas) en lugar de localStorage.
- * Incluye el editor de horario semanal (seguido o partido, 15 minutos).
+ * Incluye el editor de horario semanal (seguido o partido, 15 minutos) y la
+ * IDENTIDAD DE LA EMPRESA (común a todas las clínicas), que es la que se
+ * imprime en los consentimientos al convertirlos.
  */
 
 const inputStyle: React.CSSProperties = {
@@ -92,6 +96,7 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export function SeccionClinicasGestor() {
+  const { sesion } = useSesion();
   const { clinicas, clinicaActivaId, seleccionarClinica, recargar } = useClinicaActiva();
 
   // Alta nueva clínica
@@ -378,6 +383,10 @@ export function SeccionClinicasGestor() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '16px', width: '100%' }}>
+      {/* Identidad de la empresa (común a todas las clínicas; la usan los
+          consentimientos al convertir el original) */}
+      <PanelIdentidadEmpresa esGestor={sesion?.rol === 'GESTOR'} />
+
       <div
         style={{
           backgroundColor: '#ffffff',
@@ -1158,6 +1167,262 @@ export function SeccionClinicasGestor() {
           })}
         </div>
       </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// IDENTIDAD DE LA EMPRESA (común a todas las clínicas)
+// ============================================================================
+
+/** Panel de identidad de la empresa: es la que el conversor de
+ *  consentimientos imprime al reemplazar la identidad del original. */
+function PanelIdentidadEmpresa({ esGestor }: { esGestor: boolean }) {
+  const [identidad, setIdentidad] = useState<IdentidadEmpresa | null>(null);
+  const [cargando, setCargando] = useState(true);
+  const [editando, setEditando] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [form, setForm] = useState<IdentidadEmpresa | null>(null);
+
+  useEffect(() => {
+    let vivo = true;
+    (async () => {
+      try {
+        const res = await fetch('/api/consentimientos/bd/identidad', { cache: 'no-store' });
+        const data = (await res.json()) as { ok: boolean; identidad?: IdentidadEmpresa };
+        if (vivo && data.ok && data.identidad) {
+          setIdentidad(data.identidad);
+          setForm({ ...data.identidad });
+        }
+      } catch {
+        // sin identidad cargada se muestra el estado vacío
+      } finally {
+        if (vivo) setCargando(false);
+      }
+    })();
+    return () => {
+      vivo = false;
+    };
+  }, []);
+
+  const IDENTIDAD_VACIA: IdentidadEmpresa = {
+    nombre: '',
+    razonSocial: '',
+    cif: '',
+    direccion: '',
+    ciudad: '',
+    telefono: '',
+    email: '',
+    logoUrl: '',
+  };
+
+  function empezarEdicion() {
+    setForm(identidad ? { ...identidad } : { ...IDENTIDAD_VACIA });
+    setError(null);
+    setEditando(true);
+  }
+
+  async function guardar() {
+    if (!form) return;
+    setGuardando(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/consentimientos/bd/identidad', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...form }),
+      });
+      const data = (await res.json()) as {
+        ok: boolean;
+        error?: string;
+        identidad?: IdentidadEmpresa;
+      };
+      if (!data.ok || !data.identidad) {
+        setError(data.error || 'No se pudo actualizar la identidad.');
+        return;
+      }
+      setIdentidad(data.identidad);
+      setForm({ ...data.identidad });
+      setEditando(false);
+    } catch {
+      setError('No se pudo actualizar la identidad.');
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  const fila = (etiquetaTxt: string, valor: string) => (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: '170px', flex: 1 }}>
+      <span style={{ fontSize: '10px', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase' }}>
+        {etiquetaTxt}
+      </span>
+      <span style={{ fontSize: '12px', color: valor ? '#1f2937' : '#94a3b8', fontWeight: valor ? 600 : 400 }}>
+        {valor || 'Sin definir'}
+      </span>
+    </div>
+  );
+
+  const campo = (etiquetaTxt: string, clave: keyof IdentidadEmpresa, placeholder: string, max: number) => (
+    <label
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '3px',
+        fontSize: '11px',
+        color: '#475569',
+        fontWeight: 600,
+      }}
+    >
+      {etiquetaTxt}
+      <input
+        value={form ? form[clave] : ''}
+        onChange={(e) => setForm((f) => (f ? { ...f, [clave]: e.target.value } : f))}
+        placeholder={placeholder}
+        maxLength={max}
+        style={inputStyle}
+      />
+    </label>
+  );
+
+  return (
+    <div
+      style={{
+        backgroundColor: '#ffffff',
+        border: '1px solid #d6e3e7',
+        borderRadius: '12px',
+        padding: '16px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '10px',
+      }}
+    >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+        <div>
+          <div
+            style={{
+              fontSize: '11px',
+              fontWeight: 800,
+              color: '#0e848d',
+              letterSpacing: '1.5px',
+            }}
+          >
+            IDENTIDAD DE LA EMPRESA
+          </div>
+          <div style={{ fontSize: '11px', color: '#6b7280', marginTop: '2px' }}>
+            Común a todas las clínicas. Es la identidad que se imprime en los consentimientos
+            cuando se convierte el documento original (sección Consentimientos).
+          </div>
+        </div>
+        {esGestor &&
+          (editando ? (
+            <div style={{ display: 'flex', gap: '6px' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditando(false);
+                  setForm(identidad ? { ...identidad } : null);
+                  setError(null);
+                }}
+                disabled={guardando}
+                style={{
+                  height: '30px',
+                  padding: '0 12px',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  color: '#334155',
+                  backgroundColor: '#ffffff',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: '7px',
+                  cursor: 'pointer',
+                }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => void guardar()}
+                disabled={guardando}
+                style={{
+                  height: '30px',
+                  padding: '0 12px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  color: '#ffffff',
+                  backgroundColor: '#0e848d',
+                  border: '1px solid #09636a',
+                  borderRadius: '7px',
+                  cursor: 'pointer',
+                }}
+              >
+                {guardando ? 'Guardando…' : 'Guardar identidad'}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={empezarEdicion}
+              style={{
+                height: '30px',
+                padding: '0 12px',
+                fontSize: '11px',
+                fontWeight: 600,
+                color: '#09636a',
+                backgroundColor: '#eef7f9',
+                border: '1px solid #bddbe2',
+                borderRadius: '7px',
+                cursor: 'pointer',
+              }}
+            >
+              ✎ Editar identidad
+            </button>
+          ))}
+      </div>
+
+      {error && (
+        <div
+          style={{
+            color: '#991b1b',
+            fontSize: '11px',
+            backgroundColor: '#fef2f2',
+            border: '1px solid #fecaca',
+            borderRadius: '7px',
+            padding: '6px 8px',
+          }}
+        >
+          {error}
+        </div>
+      )}
+
+      {cargando ? (
+        <div style={{ fontSize: '12px', color: '#6b7280' }}>Cargando identidad…</div>
+      ) : !editando ? (
+        identidad ? (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px' }}>
+            {fila('Nombre comercial', identidad.nombre)}
+            {fila('Razón social', identidad.razonSocial)}
+            {fila('CIF / NIF', identidad.cif)}
+            {fila('Dirección', [identidad.direccion, identidad.ciudad].filter(Boolean).join(', '))}
+            {fila('Teléfono', identidad.telefono)}
+            {fila('Email de contacto', identidad.email)}
+          </div>
+        ) : (
+          <div style={{ fontSize: '12px', color: '#94a3b8' }}>
+            La identidad de la empresa todavía no está definida.
+          </div>
+        )
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px' }}>
+          {campo('Nombre comercial', 'nombre', 'Ej. Clínica Dental Dr. Pablo Murillo', 120)}
+          {campo('Razón social', 'razonSocial', 'Ej. Murillo Dental Zaragoza S.L.P.', 120)}
+          {campo('CIF / NIF', 'cif', 'Ej. B-99123456', 20)}
+          {campo('Dirección', 'direccion', 'Calle del Sol 45', 160)}
+          {campo('Ciudad', 'ciudad', 'Zaragoza', 80)}
+          {campo('Teléfono', 'telefono', '976 000 000', 40)}
+          {campo('Email de contacto', 'email', 'clinica@ejemplo.es', 120)}
+          {campo('Logo (ruta pública o URL)', 'logoUrl', '/logo-clinica.svg', 300)}
+        </div>
+      )}
     </div>
   );
 }

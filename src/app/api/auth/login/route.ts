@@ -46,13 +46,34 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const usuario = await prisma.usuario.findFirst({
-      where: { nombre: { equals: identificador, mode: 'insensitive' } },
+    // El listado de cuentas del login muestra «nombre + apellidos»: se admite
+    // AMBAS formas (el nombre corto de la cuenta y el nombre completo que
+    // copia el desplegable), sin distinción de mayúsculas. El email NO se
+    // acepta como identificador: es un dato interno que el login no muestra.
+    const candidatos = await prisma.usuario.findMany({
+      where: { activo: true },
+      select: {
+        id: true,
+        nombre: true,
+        apellidos: true,
+        email: true,
+        rol: true,
+        passwordHash: true,
+        clinicasPermitidas: true,
+        seccionesPermitidas: true,
+      },
     });
+    const identificadorLower = identificador.toLowerCase();
+    const usuario = candidatos.find(
+      (u) =>
+        u.nombre.toLowerCase() === identificadorLower ||
+        `${u.nombre} ${u.apellidos || ''}`.trim().toLowerCase() === identificadorLower
+    ) || null;
 
     // Cuenta activa pero todavía sin contraseña: mensaje específico y útil.
     // No filtra nada que el listado público de cuentas ya no muestre.
-    if (usuario && usuario.activo && !usuario.passwordHash) {
+    // (la consulta ya filtra activo: true, así que todos los candidatos lo son)
+    if (usuario && !usuario.passwordHash) {
       await registrarEventoAuditoria(prisma, {
         accion: 'LOGIN_ERROR',
         entidad: 'Usuario',
@@ -70,7 +91,6 @@ export async function POST(req: NextRequest) {
 
     const credencialesValidas =
       usuario !== null &&
-      usuario.activo &&
       Boolean(usuario.passwordHash) &&
       verificarPassword(password, usuario.passwordHash as string);
 

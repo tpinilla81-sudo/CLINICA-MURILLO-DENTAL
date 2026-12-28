@@ -299,26 +299,28 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ ok: false, error: 'La prestación no existe.' }, { status: 404 });
     }
 
-    // No se borra físicamente: los items de proceso ya creados podrían
-    // apuntar a ella. Se desactiva para que no vuelva a usarse.
-    const desactivada = await prisma.prestacionCatalogo.update({
-      where: { id },
-      data: { activo: false },
-    });
+    // Borrado REAL del catálogo (pedir o desactivar es otra acción, con
+    // PATCH { activo }). Es seguro: los items de proceso ya creados
+    // guardan su propia copia (nombre, código y precio) y su relación
+    // usa onDelete: SetNull, así que el historial de pacientes no se
+    // toca; los consentimientos guardan un snapshot Json propio.
+    await prisma.prestacionCatalogo.delete({ where: { id } });
 
     await registrarEventoAuditoria(prisma, {
       usuarioId: auth.sesion.usuarioId,
-      accion: 'CATALOGO_DESACTIVADO',
+      accion: 'CATALOGO_ELIMINADO',
       entidad: 'PrestacionCatalogo',
       entidadId: id,
-      detalle: `${desactivada.codigo} · ${desactivada.nombre}`,
+      detalle: `${existente.codigo} · ${existente.nombre} (${existente.categoria}) — ${Number(
+        existente.precio
+      ).toFixed(2)} €`,
     });
 
-    return NextResponse.json({ ok: true, prestacion: desactivada });
+    return NextResponse.json({ ok: true });
   } catch (error) {
     console.error('DELETE /api/catalogo', error);
     return NextResponse.json(
-      { ok: false, error: 'No se pudo desactivar la prestación.' },
+      { ok: false, error: 'No se pudo eliminar la prestación.' },
       { status: 500 }
     );
   }

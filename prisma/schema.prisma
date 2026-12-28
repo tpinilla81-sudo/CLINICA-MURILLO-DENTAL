@@ -96,7 +96,8 @@ model Usuario {
   especialidad        String? // especialidad o cargo mostrado en la app
   colorAgenda         String? // color distintivo en agenda
   clinicasPermitidas  String[] // [] en GESTOR = acceso a todas las clínicas
-  seccionesPermitidas String[] // agenda | pacientes | presupuestos | operativa | clinicas | calendario | catalogo | inventario | facturacion | proceso
+  seccionesPermitidas String[] // agenda | pacientes | presupuestos | operativa | clinicas | calendario | catalogo | inventario | facturacion | proceso | consentimientos
+  consentimientosAdaptados ConsentimientoClinico[] @relation("ConsentimientoClinicoAdaptador")
   contratos           ContratoLaboral[]
   horarios            HorarioTurno[]
   fichajes            RegistroFichaje[]
@@ -165,6 +166,26 @@ model Clinica {
   updatedAt      DateTime @updatedAt
 
   @@map("Clinica")
+}
+
+// Identidad de la EMPRESA (fila única id='empresa'): lo que el CONVERSOR de
+// consentimientos imprime al reemplazar la identidad del documento de
+// origen. Es única porque todas las clínicas pertenecen a la misma empresa;
+// cada consentimiento marca con un tick en qué clínicas sirve.
+model IdentidadEmpresa {
+  id         String   @id // siempre 'empresa' (fila única)
+  nombre     String   @default("") // nombre comercial de la empresa
+  razonSocial String  @default("") // razón social completa
+  cif        String   @default("") // CIF/NIF fiscal
+  direccion  String   @default("")
+  ciudad     String   @default("")
+  telefono   String   @default("")
+  email      String   @default("") // contacto general (impreso en los consentimientos)
+  logoUrl    String   @default("") // logo (ruta pública o URL) para la cabecera de los documentos
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@map("IdentidadEmpresa")
 }
 
 // ============================================================
@@ -267,6 +288,11 @@ model Paciente {
   email            String?
   direccion        String? // dirección del paciente (impresa en los consentimientos)
   poblacion        String? // población/ciudad del paciente
+  provincia        String? // provincia (ficha del software anterior)
+  codigoPostal     String? // código postal (ficha del software anterior)
+  seguroMedico     String? // póliza/compañía o NO si no tiene (ficha del software anterior)
+  observaciones    String? // observaciones administrativas de la ficha
+  reclamaciones    String? // notas de salud: reclamaciones/quejas del paciente
   tutorNombre      String? // tutor/representante legal (menores o incapaces), si aplica
   tutorDni         String? // DNI/NIE del tutor/representante legal
   fechaNacimiento DateTime?
@@ -506,6 +532,62 @@ model SesionConsentimientoItem {
   @@index([pacienteId, firmadoAt])
   @@index([estado])
   @@map("ConsentimientoFirmado")
+}
+
+// ============================================================
+// BD DE CONSENTIMIENTOS POR CLÍNICA (20261227xxxxxx) — sección aislada
+// «Consentimientos». El conversor sube un documento de origen (PDF, imagen
+// o DOCX), extrae su texto y sustituye SOLO la identidad de la clínica de
+// origen (nombre, razón social, CIF, dirección, contacto) por los datos de
+// la clínica activa; el texto clínico queda intacto y el gestor revisa el
+// diff antes de guardar. Cada fila es una VERSIÓN de un documento: la
+// terna (clinicaId, nombre, version) es única y «nueva versión» clona la
+// fila anterior con version+1 en BORRADOR.
+// ============================================================
+
+enum EstadoConsentimientoClinico {
+  BORRADOR
+  VIGENTE
+  ARCHIVADO
+}
+
+model ConsentimientoClinico {
+  id               String   @id @default(cuid())
+  nombre           String // nombre interno del documento (fijo por cadena de versiones)
+  descripcion      String?
+  version          Int      @default(1)
+  estado           EstadoConsentimientoClinico @default(BORRADOR)
+  // Arch original subido tal cual (BYTEA), para auditoría y reanálisis.
+  archivoNombre    String
+  archivoTipo      String // application/pdf | image/png | image/jpeg | image/webp | application/vnd.openxmlformats-officedocument.wordprocessingml.document
+  archivoData      Bytes
+  // Texto extraído del original (identidad de origen incluida) y texto ya
+  // adaptado a la identidad de la EMPRESA (editable en la vista previa).
+  textoOriginal    String?
+  textoAdaptado    String?
+  // Trazabilidad del reemplazo de identidad: [{ campo, original, reemplazo, ocurrencias }]
+  cambiosIdentidad Json?
+  // Selector de enlace por tratamiento: snapshot [{ id, codigo, nombre }] del
+  // catálogo de prestaciones al que se asigna este consentimiento.
+  tratamientos     Json?
+  // TICKS por clínica: snapshot [{ id, codigo, nombre }] de las clínicas de
+  // la empresa en las que SIRVE esta versión (la BD es común; la identidad
+  // adaptada es la de la empresa, una sola para todas).
+  clinicas         Json?
+  // Quién adaptó el documento y cuándo (trazabilidad RGPD).
+  adaptadoPorId    String?
+  adaptadoPor      Usuario? @relation("ConsentimientoClinicoAdaptador", fields: [adaptadoPorId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  adaptadoAt       DateTime?
+  // Vínculo PREPARADO para adjuntar el snapshot de esta versión al
+  // paciente/cita (lo completa el flujo de firma cuando exista):
+  // { pacienteId, citaId?, pacienteNombre, preparadoPorId, preparadoPorNombre, preparadoAt, snapshotPendiente: true }
+  vinculoPreparado Json?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([nombre, version])
+  @@index([estado])
+  @@map("ConsentimientoClinico")
 }
 
 model PruebaClinica {

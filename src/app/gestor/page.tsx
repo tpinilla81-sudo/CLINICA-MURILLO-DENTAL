@@ -52,6 +52,14 @@ function ContenidoGestorPorTab() {
     setSeccionActiva(seccionUrl);
   }, [seccionUrl]);
 
+  // Presupuestos y Operativa tienen página propia completa (las mismas que
+  // usan los profesionales y a las que apunta el menú lateral del gestor):
+  // estas pestañas del panel redirigen allí en vez de pintar un placeholder.
+  useEffect(() => {
+    if (seccionActiva === 'presupuestos') router.replace('/presupuestos');
+    if (seccionActiva === 'operativa') router.replace('/operativa');
+  }, [seccionActiva, router]);
+
   return (
     <main style={{ minHeight: '100vh', width: '100%', backgroundColor: '#f3f7f8' }}>
       {seccionActiva === 'clinicas' && <SeccionClinicasGestor />}
@@ -71,38 +79,7 @@ function ContenidoGestorPorTab() {
       {seccionActiva === 'pacientes' && (
         <SeccionPacientesPilar2 pacienteInicialId={pacienteUrl} />
       )}
-      {seccionActiva === 'presupuestos' && (
-        <div style={{ padding: '24px' }}>
-          <div
-            style={{
-              backgroundColor: '#ffffff',
-              border: '1px solid #d6e3e7',
-              borderRadius: '12px',
-              padding: '20px',
-              fontSize: '14px',
-              color: '#334155',
-            }}
-          >
-            Sección <strong>Presupuestos</strong>.
-          </div>
-        </div>
-      )}
-      {seccionActiva === 'operativa' && (
-        <div style={{ padding: '24px' }}>
-          <div
-            style={{
-              backgroundColor: '#ffffff',
-              border: '1px solid #d6e3e7',
-              borderRadius: '12px',
-              padding: '20px',
-              fontSize: '14px',
-              color: '#334155',
-            }}
-          >
-            Sección <strong>Operativa</strong>.
-          </div>
-        </div>
-      )}
+      {/* presupuestos y operativa: redirigidos arriba a sus páginas reales */}
     </main>
   );
 }

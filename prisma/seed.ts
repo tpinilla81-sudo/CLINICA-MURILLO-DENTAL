@@ -114,7 +114,7 @@ async function main() {
       especialidad: 'Dirección y Administración Multiclínica',
       nombre: 'Gestor General',
       apellidos: '',
-      seccionesPermitidas: ['agenda', 'pacientes', 'presupuestos', 'operativa', 'clinicas', 'calendario', 'catalogo', 'inventario', 'facturacion', 'proceso'],
+      seccionesPermitidas: ['agenda', 'pacientes', 'presupuestos', 'operativa', 'clinicas', 'calendario', 'catalogo', 'inventario', 'facturacion', 'proceso', 'consentimientos'],
     },
     create: {
       nombre: 'Gestor General',
@@ -125,7 +125,7 @@ async function main() {
       passwordHash: hashearPassword(contrasenaInicial),
       especialidad: 'Dirección y Administración Multiclínica',
       clinicasPermitidas: [],
-      seccionesPermitidas: ['agenda', 'pacientes', 'presupuestos', 'operativa', 'clinicas', 'calendario', 'catalogo', 'inventario', 'facturacion', 'proceso'],
+      seccionesPermitidas: ['agenda', 'pacientes', 'presupuestos', 'operativa', 'clinicas', 'calendario', 'catalogo', 'inventario', 'facturacion', 'proceso', 'consentimientos'],
     },
   });
 
@@ -224,6 +224,29 @@ const CATALOGO_SEED: PrestacionSeed[] = [
   // URGENCIAS
   { codigo: 'CAT-0090', nombre: 'Urgencia: diagnóstico y analgesia', categoria: 'Urgencias', descripcion: 'Atención de urgencia con diagnóstico, radiografía si procede y pauta de dolor.', precio: 60, costeMateriales: 6, duracionMinutos: 30, sesionesEstimadas: 1, requiereLab: false, materiales: [{ ref: 'STK-GUANTE-M', cantidad: 2 }, { ref: 'STK-ANEST-ART', cantidad: 1 }] },
   { codigo: 'CAT-0091', nombre: 'Urgencia: reconstrucción temporal', categoria: 'Urgencias', descripcion: 'Reconstrucción provisional de fractura hasta el tratamiento definitivo.', precio: 70, costeMateriales: 9, duracionMinutos: 30, sesionesEstimadas: 1, requiereLab: false, materiales: [{ ref: 'STK-GUANTE-M', cantidad: 2 }, { ref: 'STK-ANEST-ART', cantidad: 1 }, { ref: 'STK-COMP-A2', cantidad: 1 }] },
+  // CATÁLOGO DEL SOFTWARE ANTERIOR DE LA CLÍNICA (petición 19-dic-2026):
+  // mismos nombres que usaban a diario para que presupuestos y procesos
+  // se familiaricen desde el primer día. Precios orientativos.
+  { codigo: 'CAT-0100', nombre: 'Consulta / Valoración', categoria: 'Otros', descripcion: 'Primera visita con exploración, diagnóstico y plan de tratamiento.', precio: 30, costeMateriales: 2, duracionMinutos: 30, sesionesEstimadas: 1, requiereLab: false, materiales: [{ ref: 'STK-GUANTE-M', cantidad: 2 }] },
+  { codigo: 'CAT-0101', nombre: 'Revisión', categoria: 'Otros', descripcion: 'Revisión de mantenimiento sin tratamiento el mismo día.', precio: 25, costeMateriales: 1, duracionMinutos: 20, sesionesEstimadas: 1, requiereLab: false, materiales: [{ ref: 'STK-GUANTE-M', cantidad: 2 }] },
+  { codigo: 'CAT-0102', nombre: 'Revisión postcirugía', categoria: 'Cirugía', descripcion: 'Control de cicatrización tras cirugía oral: retirada de suturas si procede.', precio: 30, costeMateriales: 2, duracionMinutos: 20, sesionesEstimadas: 1, requiereLab: false, materiales: [{ ref: 'STK-GUANTE-M', cantidad: 2 }] },
+  { codigo: 'CAT-0103', nombre: 'Ortodoncia / Ortopedia (control)', categoria: 'Ortodoncia', descripcion: 'Control mensual de aparatología fija o removible (brackets, ortopedia infantil).', precio: 40, costeMateriales: 3, duracionMinutos: 30, sesionesEstimadas: 1, requiereLab: false, materiales: [{ ref: 'STK-GUANTE-M', cantidad: 2 }] },
+  { codigo: 'CAT-0110', nombre: 'Estudio radiológico 3D (CBCT) ambas arcadas', categoria: 'Radiología', descripcion: 'Tomografía computerizada de ambas arcadas para planificación completa.', precio: 150, costeMateriales: 5, duracionMinutos: 25, sesionesEstimadas: 1, requiereLab: false, materiales: [] },
+  { codigo: 'CAT-0111', nombre: 'Estudio radiológico 3D (CBCT) una sola arcada', categoria: 'Radiología', descripcion: 'Tomografía computerizada centrada en una arcada.', precio: 120, costeMateriales: 4, duracionMinutos: 20, sesionesEstimadas: 1, requiereLab: false, materiales: [] },
+  { codigo: 'CAT-0112', nombre: 'Estudio radiológico 3D (CBCT) sectorial', categoria: 'Radiología', descripcion: 'Tomografía computerizada de un sector (tres o cuatro piezas).', precio: 90, costeMateriales: 3, duracionMinutos: 15, sesionesEstimadas: 1, requiereLab: false, materiales: [] },
+  { codigo: 'CAT-0113', nombre: 'Escáner intraoral (modelado 3D)', categoria: 'Radiología', descripcion: 'Escaneo óptico de la boca para ortodoncia, prótesis e implantes sin impresiones.', precio: 60, costeMateriales: 2, duracionMinutos: 20, sesionesEstimadas: 1, requiereLab: false, materiales: [] },
+  { codigo: 'CAT-0114', nombre: 'Telerradiografía lateral', categoria: 'Radiología', descripcion: 'Radiografía lateral del cráneo para estudio cefalométrico de ortodoncia.', precio: 60, costeMateriales: 2, duracionMinutos: 15, sesionesEstimadas: 1, requiereLab: false, materiales: [] },
+  { codigo: 'CAT-0120', nombre: 'Gran reconstrucción', categoria: 'Empastes', descripcion: 'Reconstrucción amplia de pieza muy destruida con resina y técnicas incrementales.', precio: 130, costeMateriales: 16, duracionMinutos: 75, sesionesEstimadas: 1, requiereLab: false, materiales: [{ ref: 'STK-GUANTE-M', cantidad: 2 }, { ref: 'STK-ANEST-ART', cantidad: 1 }, { ref: 'STK-COMP-A2', cantidad: 2 }, { ref: 'STK-ADHESIVO', cantidad: 1 }] },
+  { codigo: 'CAT-0121', nombre: 'Corona acrílica', categoria: 'Prótesis', descripcion: 'Corona provisional o definitiva de acrílico (incluye laboratorio).', precio: 180, costeMateriales: 45, duracionMinutos: 60, sesionesEstimadas: 2, requiereLab: true, materiales: [{ ref: 'STK-GUANTE-M', cantidad: 4 }, { ref: 'STK-ANEST-ART', cantidad: 2 }] },
+  { codigo: 'CAT-0122', nombre: 'Corona metal', categoria: 'Prótesis', descripcion: 'Corona íntegramente metálica sobre pieza tallada (incluye laboratorio).', precio: 300, costeMateriales: 70, duracionMinutos: 60, sesionesEstimadas: 2, requiereLab: true, materiales: [{ ref: 'STK-GUANTE-M', cantidad: 4 }, { ref: 'STK-ANEST-ART', cantidad: 2 }] },
+  { codigo: 'CAT-0123', nombre: 'Corona composite', categoria: 'Prótesis', descripcion: 'Corona de composite con estratificación estética (incluye laboratorio).', precio: 240, costeMateriales: 55, duracionMinutos: 60, sesionesEstimadas: 2, requiereLab: true, materiales: [{ ref: 'STK-GUANTE-M', cantidad: 4 }, { ref: 'STK-ANEST-ART', cantidad: 2 }] },
+  { codigo: 'CAT-0124', nombre: 'Pin y muñón de anclaje', categoria: 'Prótesis', descripcion: 'Anclaje intrarradicular y muñón para soportar la corona definitiva.', precio: 150, costeMateriales: 35, duracionMinutos: 60, sesionesEstimadas: 1, requiereLab: false, materiales: [{ ref: 'STK-GUANTE-M', cantidad: 4 }, { ref: 'STK-ANEST-ART', cantidad: 2 }] },
+  { codigo: 'CAT-0125', nombre: 'Endodoncia birradicular', categoria: 'Endodoncia', descripcion: 'Tratamiento de conductos en pieza de dos raíces (premolares y algunos molares).', precio: 210, costeMateriales: 21, duracionMinutos: 90, sesionesEstimadas: 1, requiereLab: false, materiales: [{ ref: 'STK-GUANTE-M', cantidad: 4 }, { ref: 'STK-ANEST-ART', cantidad: 2 }, { ref: 'STK-BATA-DESC', cantidad: 1 }] },
+  { codigo: 'CAT-0126', nombre: 'Endodoncia en diente temporal', categoria: 'Endodoncia', descripcion: 'Pulpectomía o pulpotomía en diente de leche.', precio: 90, costeMateriales: 10, duracionMinutos: 45, sesionesEstimadas: 1, requiereLab: false, materiales: [{ ref: 'STK-GUANTE-M', cantidad: 4 }, { ref: 'STK-ANEST-ART', cantidad: 1 }] },
+  { codigo: 'CAT-0127', nombre: 'Prótesis parcial resina superior', categoria: 'Prótesis', descripcion: 'Prótesis removible de resina en arcada superior (incluye pruebas de laboratorio).', precio: 390, costeMateriales: 90, duracionMinutos: 60, sesionesEstimadas: 3, requiereLab: true, materiales: [{ ref: 'STK-GUANTE-M', cantidad: 4 }, { ref: 'STK-ANEST-ART', cantidad: 1 }] },
+  { codigo: 'CAT-0128', nombre: 'Prótesis parcial resina inferior', categoria: 'Prótesis', descripcion: 'Prótesis removible de resina en arcada inferior (incluye pruebas de laboratorio).', precio: 390, costeMateriales: 90, duracionMinutos: 60, sesionesEstimadas: 3, requiereLab: true, materiales: [{ ref: 'STK-GUANTE-M', cantidad: 4 }, { ref: 'STK-ANEST-ART', cantidad: 1 }] },
+  { codigo: 'CAT-0129', nombre: 'Ataches (attachments)', categoria: 'Prótesis', descripcion: 'Anclajes de precisión para sobredentaduras y prótesis combinadas (por unidad, incluye laboratorio).', precio: 120, costeMateriales: 40, duracionMinutos: 45, sesionesEstimadas: 2, requiereLab: true, materiales: [{ ref: 'STK-GUANTE-M', cantidad: 4 }] },
+  { codigo: 'CAT-0130', nombre: 'Blanqueamiento interno por sesión', categoria: 'Estética', descripcion: 'Blanqueamiento de diente endodonciado por dentro, sesión a sesión.', precio: 60, costeMateriales: 12, duracionMinutos: 45, sesionesEstimadas: 1, requiereLab: false, materiales: [{ ref: 'STK-GUANTE-M', cantidad: 2 }] },
 ];
 
 async function sembrarCatalogo() {

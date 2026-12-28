@@ -97,6 +97,24 @@ export const CATALOGO_ACCIONES: Record<string, DefinicionAccion> = {
   CONSENT_OMITIDO: { etiqueta: 'Documento omitido', categoria: 'consentimientos' },
   CONSENT_PDF_DESCARGADO: { etiqueta: 'PDF firmado descargado', categoria: 'consentimientos' },
 
+  // --- Consentimientos — BD común de la empresa (sección aislada) ---
+  CONSENT_BD_CREADO: { etiqueta: 'Consentimiento adaptado y guardado', categoria: 'consentimientos' },
+  CONSENT_BD_ACTUALIZADO: { etiqueta: 'Consentimiento actualizado', categoria: 'consentimientos' },
+  CONSENT_BD_ELIMINADO: {
+    etiqueta: 'Consentimiento borrado (toda la cadena)',
+    categoria: 'consentimientos',
+  },
+  CONSENT_BD_VERSION_CREADA: { etiqueta: 'Nueva versión de consentimiento', categoria: 'consentimientos' },
+  CONSENT_BD_IDENTIDAD_ACTUALIZADA: {
+    etiqueta: 'Identidad de la empresa actualizada',
+    categoria: 'consentimientos',
+  },
+  CONSENT_BD_VINCULO_PREPARADO: {
+    etiqueta: 'Vínculo preparado (paciente/cita)',
+    categoria: 'consentimientos',
+  },
+  CONSENT_BD_ARCHIVO_DESCARGADO: { etiqueta: 'Original del consentimiento descargado', categoria: 'consentimientos' },
+
   // --- Administración de la organización ---
   USUARIO_CREADO: { etiqueta: 'Cuenta de profesional creada', categoria: 'administracion' },
   USUARIO_ACTUALIZADO: { etiqueta: 'Cuenta actualizada', categoria: 'administracion' },

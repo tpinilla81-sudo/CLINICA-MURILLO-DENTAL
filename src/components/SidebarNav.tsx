@@ -27,8 +27,15 @@ const SECCION_LINKS_PROFESIONAL: {
   { seccion: 'facturacion', href: '/facturacion', label: 'Facturación', tag: null },
   { seccion: 'inventario', href: '/inventario', label: 'Inventario', tag: null },
   { seccion: 'operativa', href: '/operativa', label: 'Operativa', tag: null },
+  { seccion: 'consentimientos', href: '/consentimientos', label: 'Consentimientos', tag: 'BD' },
 ];
 
+// El gestor ve TODAS las secciones de la app: las 5 de administración
+// (pestañas del panel /gestor) + las operativas que usan los profesionales
+// (mismo orden que SECCION_LINKS_PROFESIONAL). Así lo promete además la
+// ficha de Profesionales («Rol gestor: acceso siempre a TODAS las secciones»)
+// y lo permite el servidor (autorizarPeticionApi deja pasar a GESTOR en
+// cualquier sección).
 const GESTOR_NAV_LINKS: {
   href: string;
   tab?: 'clinicas' | 'profesionales' | 'calendario' | 'plantillas' | 'auditoria';
@@ -46,20 +53,24 @@ const GESTOR_NAV_LINKS: {
   {
     href: '/gestor?tab=plantillas',
     tab: 'plantillas',
-    label: 'Consentimientos',
-    tag: 'Plantillas',
+    label: 'Plantillas de firma',
+    tag: 'Tablet',
   },
+  { href: '/consentimientos', label: 'Consentimientos', tag: 'BD empresa' },
   {
     href: '/gestor?tab=auditoria',
     tab: 'auditoria',
     label: 'Auditoría',
     tag: 'RGPD',
   },
+  { href: '/agenda', label: 'Agenda', tag: 'Citas' },
+  { href: '/pacientes', label: 'Pacientes', tag: null },
+  { href: '/presupuestos', label: 'Presupuestos', tag: null },
+  { href: '/proceso', label: 'Proceso', tag: 'Tratamiento' },
   { href: '/catalogo', label: 'Catálogo', tag: 'Tratamientos' },
-  { href: '/proceso', label: 'Proceso', tag: null },
   { href: '/facturacion', label: 'Facturación', tag: null },
   { href: '/inventario', label: 'Inventario', tag: null },
-  { href: '/agenda', label: 'Agenda', tag: 'Citas' },
+  { href: '/operativa', label: 'Operativa', tag: null },
 ];
 
 export function SidebarNav() {

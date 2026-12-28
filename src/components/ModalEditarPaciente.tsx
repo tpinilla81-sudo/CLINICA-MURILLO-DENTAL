@@ -68,6 +68,12 @@ export default function ModalEditarPaciente({ paciente, onCerrar, onGuardado }: 
   const [medicacion, setMedicacion] = useState(paciente.medicacion || '');
   const [direccion, setDireccion] = useState(paciente.direccion || '');
   const [poblacion, setPoblacion] = useState(paciente.poblacion || '');
+  const [provincia, setProvincia] = useState(paciente.provincia || '');
+  const [codigoPostal, setCodigoPostal] = useState(paciente.codigoPostal || '');
+  const [seguroMedico, setSeguroMedico] = useState(paciente.seguroMedico || '');
+  const [observaciones, setObservaciones] = useState(paciente.observaciones || '');
+  const [reclamaciones, setReclamaciones] = useState(paciente.reclamaciones || '');
+  const [antecedentesMed, setAntecedentesMed] = useState(paciente.antecedentesMed || '');
   const [tutorNombre, setTutorNombre] = useState(paciente.tutorNombre || '');
   const [tutorDni, setTutorDni] = useState(paciente.tutorDni || '');
 
@@ -105,8 +111,14 @@ export default function ModalEditarPaciente({ paciente, onCerrar, onGuardado }: 
           aceptaWhatsapp,
           alergias: alergias.trim(),
           medicacion: medicacion.trim(),
+          antecedentesMed: antecedentesMed.trim(),
           direccion: direccion.trim(),
           poblacion: poblacion.trim(),
+          provincia: provincia.trim(),
+          codigoPostal: codigoPostal.trim(),
+          seguroMedico: seguroMedico.trim(),
+          observaciones: observaciones.trim(),
+          reclamaciones: reclamaciones.trim(),
           tutorNombre: tutorNombre.trim(),
           tutorDni: tutorDni.trim(),
         }),
@@ -292,6 +304,25 @@ export default function ModalEditarPaciente({ paciente, onCerrar, onGuardado }: 
               style={inputStyle}
             />
           </label>
+          <label style={{ ...etiqueta, gridColumn: 'span 2' }}>
+            Antecedentes médicos
+            <input
+              value={antecedentesMed}
+              onChange={(e) => setAntecedentesMed(e.target.value)}
+              placeholder="Diabetes, hipertensión…"
+              style={inputStyle}
+            />
+          </label>
+          <label style={{ ...etiqueta, gridColumn: 'span 2' }}>
+            Reclamaciones (notas de salud)
+            <textarea
+              rows={2}
+              value={reclamaciones}
+              onChange={(e) => setReclamaciones(e.target.value)}
+              placeholder="Reclamaciones o quejas del paciente…"
+              style={{ ...inputStyle, resize: 'vertical' }}
+            />
+          </label>
         </div>
 
         <div style={{ ...estiloSeccion }}>
@@ -310,6 +341,44 @@ export default function ModalEditarPaciente({ paciente, onCerrar, onGuardado }: 
               value={poblacion}
               onChange={(e) => setPoblacion(e.target.value)}
               style={inputStyle}
+            />
+          </label>
+          <label style={etiqueta}>
+            Provincia
+            <input
+              value={provincia}
+              onChange={(e) => setProvincia(e.target.value)}
+              placeholder="Provincia"
+              style={inputStyle}
+            />
+          </label>
+          <label style={etiqueta}>
+            Código postal
+            <input
+              value={codigoPostal}
+              onChange={(e) => setCodigoPostal(e.target.value)}
+              placeholder="C.P."
+              style={inputStyle}
+            />
+          </label>
+          <label style={etiqueta}>
+            Seguro médico
+            <input
+              value={seguroMedico}
+              onChange={(e) => setSeguroMedico(e.target.value)}
+              placeholder="Compañía / póliza o NO"
+              style={inputStyle}
+              title="Compañía y póliza si tiene seguro; NO si no tiene"
+            />
+          </label>
+          <label style={{ ...etiqueta, gridColumn: 'span 2' }}>
+            Observaciones
+            <textarea
+              rows={2}
+              value={observaciones}
+              onChange={(e) => setObservaciones(e.target.value)}
+              placeholder="Observaciones administrativas de la ficha…"
+              style={{ ...inputStyle, resize: 'vertical' }}
             />
           </label>
           <label style={etiqueta}>

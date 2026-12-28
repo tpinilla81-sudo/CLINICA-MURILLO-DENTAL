@@ -21,7 +21,8 @@ export type SeccionApp =
   | 'catalogo'
   | 'inventario'
   | 'facturacion'
-  | 'proceso';
+  | 'proceso'
+  | 'consentimientos';
 
 export const TODAS_LAS_SECCIONES: SeccionApp[] = [
   'agenda',
@@ -34,6 +35,7 @@ export const TODAS_LAS_SECCIONES: SeccionApp[] = [
   'inventario',
   'facturacion',
   'proceso',
+  'consentimientos',
 ];
 
 export interface SesionServidor {

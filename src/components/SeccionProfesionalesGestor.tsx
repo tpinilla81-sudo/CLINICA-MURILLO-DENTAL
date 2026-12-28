@@ -19,7 +19,8 @@ type SeccionIndice =
   | 'catalogo'
   | 'inventario'
   | 'facturacion'
-  | 'proceso';
+  | 'proceso'
+  | 'consentimientos';
 
 const SECCIONES_DISPONIBLES: { id: SeccionIndice; titulo: string }[] = [
   { id: 'agenda', titulo: 'Agenda' },
@@ -31,6 +32,7 @@ const SECCIONES_DISPONIBLES: { id: SeccionIndice; titulo: string }[] = [
   { id: 'inventario', titulo: 'Inventario' },
   { id: 'facturacion', titulo: 'Facturación' },
   { id: 'proceso', titulo: 'Proceso' },
+  { id: 'consentimientos', titulo: 'Consentimientos (BD empresa)' },
 ];
 
 interface CuentaUI {

@@ -115,12 +115,71 @@ async function cargarFicha(pacienteId: string) {
         select: { clinicaId: true },
         distinct: ['clinicaId'],
       },
+      procesos: {
+        orderBy: [{ estado: 'asc' }, { createdAt: 'desc' }],
+        include: {
+          profesional: { select: { nombre: true, apellidos: true } },
+          items: { orderBy: { orden: 'asc' } },
+        },
+      },
     },
   });
 
   if (!paciente) return null;
 
   const odontograma = derivarOdontograma(paciente.registrosOdonto);
+
+  // «Últimos tratamientos» (panel Latest Procedures del software anterior):
+  // citas COMPLETADA del paciente con su horario y médico, más los pasos de
+  // proceso marcados REALIZADO con su fecha real. Orden: lo más reciente arriba.
+  const [citasRealizadas, itemsRealizados] = await Promise.all([
+    prisma.cita.findMany({
+      where: { pacienteId, estado: EstadoCita.COMPLETADA },
+      orderBy: { fechaHoraInicio: 'desc' },
+      take: 20,
+      select: {
+        fechaHoraInicio: true,
+        duracionMinutos: true,
+        motivo: true,
+        doctor: { select: { nombre: true, apellidos: true } },
+      },
+    }),
+    prisma.itemProceso.findMany({
+      where: { estado: 'REALIZADO', proceso: { pacienteId } },
+      orderBy: { fechaRealizacion: 'desc' },
+      take: 20,
+      select: {
+        prestacionNombre: true,
+        piezaDental: true,
+        fechaRealizacion: true,
+        proceso: { select: { codigo: true, titulo: true } },
+      },
+    }),
+  ]);
+
+  const ultimosTratamientos = [
+    ...citasRealizadas.map((c) => ({
+      tipo: 'cita' as const,
+      fecha: c.fechaHoraInicio.toISOString(),
+      horaInicio: c.fechaHoraInicio.toISOString(),
+      horaFin: new Date(c.fechaHoraInicio.getTime() + c.duracionMinutos * 60000).toISOString(),
+      nombre: c.motivo,
+      profesional: c.doctor ? `${c.doctor.nombre} ${c.doctor.apellidos}`.trim() : null,
+    })),
+    ...itemsRealizados
+      .filter((i) => i.fechaRealizacion)
+      .map((i) => ({
+        tipo: 'proceso' as const,
+        fecha: i.fechaRealizacion!.toISOString(),
+        horaInicio: i.fechaRealizacion!.toISOString(),
+        horaFin: i.fechaRealizacion!.toISOString(),
+        nombre: i.prestacionNombre,
+        profesional: i.proceso.titulo,
+        piezaDental: i.piezaDental,
+      })),
+  ]
+    .sort((a, b) => b.fecha.localeCompare(a.fecha))
+    .slice(0, 25);
 
   return {
     id: paciente.id,
@@ -138,9 +197,36 @@ async function cargarFicha(pacienteId: string) {
     alergias: paciente.alergias,
     antecedentesMed: paciente.antecedentesMed,
     medicacion: paciente.medicacion,
+    direccion: paciente.direccion,
+    poblacion: paciente.poblacion,
+    provincia: paciente.provincia,
+    codigoPostal: paciente.codigoPostal,
+    seguroMedico: paciente.seguroMedico,
+    observaciones: paciente.observaciones,
+    reclamaciones: paciente.reclamaciones,
     aceptaWhatsapp: paciente.aceptaWhatsapp,
     consentimientoFirmado: paciente.consentimientos.some((c) => c.firmado),
     odontograma,
+    ultimosTratamientos,
+    procesos: paciente.procesos.map((proc) => ({
+      id: proc.id,
+      codigo: proc.codigo,
+      titulo: proc.titulo,
+      estado: proc.estado,
+      profesional: proc.profesional
+        ? `${proc.profesional.nombre} ${proc.profesional.apellidos}`.trim()
+        : null,
+      createdAt: proc.createdAt.toISOString().slice(0, 10),
+      items: proc.items.map((it) => ({
+        id: it.id,
+        nombre: it.prestacionNombre,
+        codigo: it.prestacionCodigo,
+        piezaDental: it.piezaDental,
+        estado: it.estado,
+        precio: Number(it.precioUnitario),
+        fechaRealizacion: it.fechaRealizacion ? it.fechaRealizacion.toISOString().slice(0, 10) : null,
+      })),
+    })),
     notasClinicas: paciente.notasClinicas.map((n) => ({
       id: n.id,
       fecha: n.fechaRegistro.toISOString().slice(0, 10),

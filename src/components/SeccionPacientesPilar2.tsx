@@ -30,6 +30,7 @@ export interface PacienteUI {
   clinicasVisitadas?: string[];
   alergias?: string;
   medicacion?: string;
+  antecedentesMed?: string;
   consentimientoFirmado: boolean;
   fechaAlta: string;
   numHistoria?: string;
@@ -37,6 +38,11 @@ export interface PacienteUI {
   fechaNacimiento?: string;
   direccion?: string;
   poblacion?: string;
+  provincia?: string;
+  codigoPostal?: string;
+  seguroMedico?: string;
+  observaciones?: string;
+  reclamaciones?: string;
   tutorNombre?: string;
   tutorDni?: string;
 }
@@ -61,6 +67,36 @@ interface SeguimientoTetoqueUI {
   resuelto: boolean;
 }
 
+interface TratamientoRealizadoUI {
+  tipo: 'cita' | 'proceso';
+  fecha: string;
+  horaInicio: string;
+  horaFin: string;
+  nombre: string;
+  profesional: string | null;
+  piezaDental?: number | null;
+}
+
+interface ItemPlanUI {
+  id: string;
+  nombre: string;
+  codigo: string | null;
+  piezaDental: number | null;
+  estado: string;
+  precio: number;
+  fechaRealizacion: string | null;
+}
+
+interface ProcesoUI {
+  id: string;
+  codigo: string;
+  titulo: string;
+  estado: string;
+  profesional: string | null;
+  createdAt: string;
+  items: ItemPlanUI[];
+}
+
 interface FichaClinica {
   clinicaId?: string | null;
   clinicaPrincipalId?: string | null;
@@ -71,6 +107,10 @@ interface FichaClinica {
   };
   notasClinicas: NotaClinicaUI[];
   revisionesTetoque: SeguimientoTetoqueUI[];
+  // Panel «Últimos tratamientos» (Latest Procedures del software anterior)
+  ultimosTratamientos?: TratamientoRealizadoUI[];
+  // «Plan de tratamientos» del paciente (procesos de la sección PROCESO)
+  procesos?: ProcesoUI[];
 }
 
 const inputStyle: React.CSSProperties = {
@@ -120,6 +160,11 @@ export function SeccionPacientesPilar2({
   const [dni, setDni] = useState('');
   const [alergias, setAlergias] = useState('');
   const [medicacion, setMedicacion] = useState('');
+  const [direccionAlta, setDireccionAlta] = useState('');
+  const [poblacionAlta, setPoblacionAlta] = useState('');
+  const [provinciaAlta, setProvinciaAlta] = useState('');
+  const [cpAlta, setCpAlta] = useState('');
+  const [seguroAlta, setSeguroAlta] = useState('');
   const [consentimientoFirmado, setConsentimientoFirmado] = useState(true);
   const [clinicaPrincipalAlta, setClinicaPrincipalAlta] = useState<string>('');
   const [aviso, setAviso] = useState<string | null>(null);
@@ -136,6 +181,28 @@ export function SeccionPacientesPilar2({
     aceptaWhatsapp: true,
   });
   const [guardandoContacto, setGuardandoContacto] = useState(false);
+
+  // Dirección y datos de la ficha (software anterior: dirección completa,
+  // seguro médico y observaciones) — editable desde la propia ficha
+  const [direccionFicha, setDireccionFicha] = useState({
+    direccion: '',
+    poblacion: '',
+    provincia: '',
+    codigoPostal: '',
+    seguroMedico: '',
+    observaciones: '',
+  });
+  const [guardandoDireccion, setGuardandoDireccion] = useState(false);
+
+  // Notas de salud (software anterior: alergias, antecedentes, medicación y
+  // reclamaciones) — editable desde la propia ficha
+  const [notasSalud, setNotasSalud] = useState({
+    alergias: '',
+    antecedentesMed: '',
+    medicacion: '',
+    reclamaciones: '',
+  });
+  const [guardandoNotasSalud, setGuardandoNotasSalud] = useState(false);
 
   // Tetoque
   const [tratamientoTetoque, setTratamientoTetoque] = useState('Corona / Prótesis');
@@ -189,6 +256,14 @@ export function SeccionPacientesPilar2({
         ficha?: FichaClinica & {
           alergias?: string | null;
           medicacion?: string | null;
+          antecedentesMed?: string | null;
+          direccion?: string | null;
+          poblacion?: string | null;
+          provincia?: string | null;
+          codigoPostal?: string | null;
+          seguroMedico?: string | null;
+          observaciones?: string | null;
+          reclamaciones?: string | null;
         };
         error?: string;
       }>(`/api/pacientes/${pacienteId}/clinica`);
@@ -199,6 +274,8 @@ export function SeccionPacientesPilar2({
           odontograma: data.ficha.odontograma,
           notasClinicas: data.ficha.notasClinicas,
           revisionesTetoque: data.ficha.revisionesTetoque,
+          ultimosTratamientos: data.ficha.ultimosTratamientos || [],
+          procesos: data.ficha.procesos || [],
         });
       } else {
         setFicha(null);
@@ -252,6 +329,20 @@ export function SeccionPacientesPilar2({
         telefonoFijo: pacienteActual.telefonoFijo || '',
         email: pacienteActual.email || '',
         aceptaWhatsapp: pacienteActual.aceptaWhatsapp,
+      });
+      setDireccionFicha({
+        direccion: pacienteActual.direccion || '',
+        poblacion: pacienteActual.poblacion || '',
+        provincia: pacienteActual.provincia || '',
+        codigoPostal: pacienteActual.codigoPostal || '',
+        seguroMedico: pacienteActual.seguroMedico || '',
+        observaciones: pacienteActual.observaciones || '',
+      });
+      setNotasSalud({
+        alergias: pacienteActual.alergias || '',
+        antecedentesMed: pacienteActual.antecedentesMed || '',
+        medicacion: pacienteActual.medicacion || '',
+        reclamaciones: pacienteActual.reclamaciones || '',
       });
     }
   }, [pacienteActual]);
@@ -309,6 +400,11 @@ export function SeccionPacientesPilar2({
           clinicaId: clinicaPrincipalAlta || clinicaActivaId,
           alergias: alergias.trim(),
           medicacion: medicacion.trim(),
+          direccion: direccionAlta.trim(),
+          poblacion: poblacionAlta.trim(),
+          provincia: provinciaAlta.trim(),
+          codigoPostal: cpAlta.trim(),
+          seguroMedico: seguroAlta.trim(),
           consentimientoFirmado,
         }),
       }
@@ -328,6 +424,11 @@ export function SeccionPacientesPilar2({
     setDni('');
     setAlergias('');
     setMedicacion('');
+    setDireccionAlta('');
+    setPoblacionAlta('');
+    setProvinciaAlta('');
+    setCpAlta('');
+    setSeguroAlta('');
     setConsentimientoFirmado(true);
     setAviso(`Paciente registrado en padrón con nº de historia ${data.paciente?.numHistoria || '—'}. Se abre su expediente.`);
     // Limpiar la búsqueda para que el nuevo paciente siempre aparezca y su
@@ -366,6 +467,168 @@ export function SeccionPacientesPilar2({
     } finally {
       setGuardandoContacto(false);
     }
+  }
+
+  // Dirección completa + seguro médico + observaciones (bloque de la ficha).
+  async function guardarDireccionFicha() {
+    if (!pacienteActual) return;
+    setGuardandoDireccion(true);
+    try {
+      const data = await api<{ ok: boolean; error?: string }>(
+        `/api/pacientes/${pacienteActual.id}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            direccion: direccionFicha.direccion.trim(),
+            poblacion: direccionFicha.poblacion.trim(),
+            provincia: direccionFicha.provincia.trim(),
+            codigoPostal: direccionFicha.codigoPostal.trim(),
+            seguroMedico: direccionFicha.seguroMedico.trim(),
+            observaciones: direccionFicha.observaciones.trim(),
+          }),
+        }
+      );
+      setAviso(
+        data.ok
+          ? `Dirección y ficha de ${pacienteActual.nombre} actualizadas.`
+          : data.error || 'No se pudo actualizar la dirección.'
+      );
+      if (data.ok) await cargarPacientes();
+    } finally {
+      setGuardandoDireccion(false);
+    }
+  }
+
+  // Notas de salud: alergias, antecedentes, medicación y reclamaciones.
+  async function guardarNotasSaludFicha() {
+    if (!pacienteActual) return;
+    setGuardandoNotasSalud(true);
+    try {
+      const data = await api<{ ok: boolean; error?: string }>(
+        `/api/pacientes/${pacienteActual.id}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            alergias: notasSalud.alergias.trim(),
+            antecedentesMed: notasSalud.antecedentesMed.trim(),
+            medicacion: notasSalud.medicacion.trim(),
+            reclamaciones: notasSalud.reclamaciones.trim(),
+          }),
+        }
+      );
+      setAviso(
+        data.ok
+          ? `Notas de salud de ${pacienteActual.nombre} actualizadas.`
+          : data.error || 'No se pudieron actualizar las notas de salud.'
+      );
+      if (data.ok) await cargarPacientes();
+    } finally {
+      setGuardandoNotasSalud(false);
+    }
+  }
+
+  // «Imprimir plan» (botón del software anterior): abre una ventana con el
+  // plan de tratamientos del paciente listo para imprimir o guardar en PDF.
+  function imprimirPlan() {
+    if (!pacienteActual) return;
+    const procesos = ficha?.procesos || [];
+    const formatearFecha = (iso: string) =>
+      new Date(iso).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const formatearHora = (iso: string) =>
+      new Date(iso).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+    const filas = procesos
+      .map((proc) => {
+        const realizados = proc.items.filter((i) => i.estado === 'REALIZADO').length;
+        const total = proc.items.reduce((suma, i) => suma + (i.precio || 0), 0);
+        const items = proc.items
+          .map(
+            (it) => `<tr>
+              <td>${it.nombre}${it.piezaDental ? ` (pieza ${it.piezaDental})` : ''}</td>
+              <td class="cen">${it.codigo || '—'}</td>
+              <td class="cen">${
+                it.estado === 'REALIZADO'
+                  ? `Realizado${it.fechaRealizacion ? ` (${formatearFecha(it.fechaRealizacion)})` : ''}`
+                  : it.estado === 'EN_CURSO'
+                    ? 'En curso'
+                    : 'Pendiente'
+              }</td>
+              <td class="der">${it.precio.toFixed(2)} €</td>
+            </tr>`
+          )
+          .join('');
+        return `<h2>${proc.titulo} <span class="cod">(${proc.codigo})</span></h2>
+          <p class="meta">Estado: <strong>${proc.estado}</strong> · Profesional: <strong>${
+            proc.profesional || '—'
+          }</strong> · Progreso: <strong>${realizados}/${proc.items.length}</strong> · Creado: ${formatearFecha(
+            proc.createdAt + 'T12:00:00'
+          )}</p>
+          <table><thead><tr><th>Tratamiento</th><th class="cen">Código</th><th class="cen">Estado</th><th class="der">Precio</th></tr></thead>
+          <tbody>${items || '<tr><td colspan="4" class="cen">Sin pasos todavía</td></tr>'}</tbody>
+          <tfoot><tr><td colspan="3">Total estimado del proceso</td><td class="der">${total.toFixed(2)} €</td></tr></tfoot></table>`;
+      })
+      .join('<div class="salto"></div>');
+
+    const ultimos = (ficha?.ultimosTratamientos || []).slice(0, 12);
+    const historial = ultimos
+      .map(
+        (t) =>
+          `<tr><td>${formatearFecha(t.fecha)}</td><td class="cen">${formatearHora(t.horaInicio)} - ${formatearHora(
+            t.horaFin
+          )}</td><td>${t.nombre}${t.piezaDental ? ` (pieza ${t.piezaDental})` : ''}</td></tr>`
+      )
+      .join('');
+
+    const html = `<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Plan de tratamientos — ${pacienteActual.nombre} ${pacienteActual.apellidos}</title>
+<style>
+  body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; margin: 32px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 18px 0 2px; }
+  .cod { color: #64748b; font-weight: 400; font-size: 12px; }
+  .meta { font-size: 12px; color: #475569; margin: 0 0 8px; }
+  .paciente { border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 12px; background: #f8fafc; font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 8px; }
+  th, td { border: 1px solid #e2e8f0; padding: 6px 8px; text-align: left; }
+  th { background: #f1f5f9; }
+  .cen { text-align: center; } .der { text-align: right; }
+  tfoot td { font-weight: 700; background: #f8fafc; }
+  .salto { border-top: 2px solid #e2e8f0; margin: 14px 0; }
+  .pie { margin-top: 24px; font-size: 11px; color: #64748b; }
+  @media print { body { margin: 12mm; } }
+</style></head><body>
+<h1>Plan de tratamientos</h1>
+<p class="meta">Clínica Dental — documento generado el ${new Date().toLocaleDateString('es-ES', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    })}</p>
+<div class="paciente">
+  <strong>${pacienteActual.nombre} ${pacienteActual.apellidos}</strong>
+  · Nº historia: ${pacienteActual.numHistoria || '—'}
+  · DNI: ${pacienteActual.dni || '—'}<br>
+  Nacimiento: ${pacienteActual.fechaNacimiento ? formatearFecha(pacienteActual.fechaNacimiento + 'T12:00:00') : '—'}
+  · Teléfono: ${pacienteActual.telefono}
+  · Alergias: <strong>${pacienteActual.alergias || 'ninguna'}</strong>
+</div>
+${procesos.length > 0 ? filas : '<p class="meta">Este paciente todavía no tiene procesos de tratamiento.</p>'}
+${
+      historial
+        ? `<h2>Últimos tratamientos realizados</h2>
+<table><thead><tr><th>Fecha</th><th class="cen">Horario</th><th>Tratamiento</th></tr></thead><tbody>${historial}</tbody></table>`
+        : ''
+    }
+<p class="pie">Documento orientativo generado por el sistema de gestión de la clínica; los precios son los vigentes al crear cada paso del plan.</p>
+<script>window.onload = function () { window.print(); };</script>
+</body></html>`;
+
+    const ventana = window.open('', '_blank', 'width=900,height=700');
+    if (!ventana) {
+      setAviso('El navegador bloqueó la ventana de impresión. Permite las ventanas emergentes e inténtalo de nuevo.');
+      return;
+    }
+    ventana.document.open();
+    ventana.document.write(html);
+    ventana.document.close();
   }
 
   // Borrado del padrón (solo GESTOR, sin historial real).
@@ -670,6 +933,38 @@ export function SeccionPacientesPilar2({
             value={medicacion}
             onChange={(e) => setMedicacion(e.target.value)}
             style={inputStyle}
+          />
+          <input
+            placeholder="Dirección"
+            value={direccionAlta}
+            onChange={(e) => setDireccionAlta(e.target.value)}
+            style={inputStyle}
+            title="Calle, número y piso (se imprime en los consentimientos)"
+          />
+          <input
+            placeholder="Localidad"
+            value={poblacionAlta}
+            onChange={(e) => setPoblacionAlta(e.target.value)}
+            style={inputStyle}
+          />
+          <input
+            placeholder="Provincia"
+            value={provinciaAlta}
+            onChange={(e) => setProvinciaAlta(e.target.value)}
+            style={inputStyle}
+          />
+          <input
+            placeholder="Código postal"
+            value={cpAlta}
+            onChange={(e) => setCpAlta(e.target.value)}
+            style={inputStyle}
+          />
+          <input
+            placeholder="Seguro médico (compañía o NO)"
+            value={seguroAlta}
+            onChange={(e) => setSeguroAlta(e.target.value)}
+            style={inputStyle}
+            title="Compañía y póliza si tiene seguro; NO si no tiene"
           />
           <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', fontWeight: 700 }}>
             Clínica principal
@@ -1133,8 +1428,9 @@ export function SeccionPacientesPilar2({
                     ← Volver al listado
                   </button>
                   <span style={{ fontSize: '11px', color: '#64748b' }}>
-                    Ficha abierta: contacto, consentimientos, odontograma, Tetoque y notas
-                    clínicas.
+                    Ficha abierta: contacto, dirección y notas de salud, últimos
+                    tratamientos, plan con «Imprimir plan», consentimientos,
+                    odontograma, Tetoque y notas clínicas.
                   </span>
                 </div>
                 <h2 style={{ margin: 0, fontSize: '18px' }}>
@@ -1142,9 +1438,28 @@ export function SeccionPacientesPilar2({
                 </h2>
                 <div style={{ fontSize: '12px', color: '#475569', marginTop: '4px' }}>
                   Alergias: <strong>{pacienteActual.alergias || 'Ninguna'}</strong> · Medicación:{' '}
-                  <strong>{pacienteActual.medicacion || 'Ninguna'}</strong> · Consentimiento:{' '}
+                  <strong>{pacienteActual.medicacion || 'Ninguna'}</strong> · Seguro médico:{' '}
+                  <strong>{pacienteActual.seguroMedico || 'NO'}</strong> · Consentimiento:{' '}
                   <strong>{pacienteActual.consentimientoFirmado ? 'Firmado' : 'Pendiente'}</strong>
                 </div>
+                {(pacienteActual.direccion ||
+                  pacienteActual.poblacion ||
+                  pacienteActual.provincia ||
+                  pacienteActual.codigoPostal) && (
+                  <div style={{ fontSize: '12px', color: '#475569' }}>
+                    Dirección:{' '}
+                    <strong>
+                      {[
+                        pacienteActual.direccion,
+                        pacienteActual.poblacion,
+                        pacienteActual.provincia,
+                        pacienteActual.codigoPostal,
+                      ]
+                        .filter(Boolean)
+                        .join(', ')}
+                    </strong>
+                  </div>
+                )}
                 <div
                   style={{
                     display: 'flex',
@@ -1284,6 +1599,379 @@ export function SeccionPacientesPilar2({
                   >
                     {guardandoContacto ? 'Guardando…' : 'Guardar contacto'}
                   </button>
+                </div>
+              </div>
+
+              {/* Dirección y datos de la ficha (como en el software anterior):
+                  dirección completa, seguro médico y observaciones */}
+              <div
+                style={{
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '10px',
+                  padding: '10px 12px',
+                  backgroundColor: '#f8fafc',
+                }}
+              >
+                <div style={{ fontWeight: 700, fontSize: '12px', marginBottom: '8px', color: '#0f172a' }}>
+                  Dirección y datos de la ficha
+                </div>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
+                    gap: '8px',
+                    alignItems: 'end',
+                  }}
+                >
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '11px', color: '#475569' }}>
+                    Dirección
+                    <input
+                      value={direccionFicha.direccion}
+                      onChange={(e) => setDireccionFicha((d) => ({ ...d, direccion: e.target.value }))}
+                      placeholder="Calle, número, piso"
+                      style={inputStyle}
+                      title="Se imprime en los consentimientos informados"
+                    />
+                  </label>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '11px', color: '#475569' }}>
+                    Localidad
+                    <input
+                      value={direccionFicha.poblacion}
+                      onChange={(e) => setDireccionFicha((d) => ({ ...d, poblacion: e.target.value }))}
+                      placeholder="Población"
+                      style={inputStyle}
+                    />
+                  </label>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '11px', color: '#475569' }}>
+                    Provincia
+                    <input
+                      value={direccionFicha.provincia}
+                      onChange={(e) => setDireccionFicha((d) => ({ ...d, provincia: e.target.value }))}
+                      placeholder="Provincia"
+                      style={inputStyle}
+                    />
+                  </label>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '11px', color: '#475569' }}>
+                    Código postal
+                    <input
+                      value={direccionFicha.codigoPostal}
+                      onChange={(e) => setDireccionFicha((d) => ({ ...d, codigoPostal: e.target.value }))}
+                      placeholder="C.P."
+                      style={inputStyle}
+                    />
+                  </label>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '11px', color: '#475569' }}>
+                    Seguro médico
+                    <input
+                      value={direccionFicha.seguroMedico}
+                      onChange={(e) => setDireccionFicha((d) => ({ ...d, seguroMedico: e.target.value }))}
+                      placeholder="Compañía / póliza o NO"
+                      style={inputStyle}
+                      title="Compañía y póliza si el paciente tiene seguro; NO si no tiene"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void guardarDireccionFicha()}
+                    disabled={guardandoDireccion}
+                    style={{
+                      padding: '8px 12px',
+                      borderRadius: '8px',
+                      border: 'none',
+                      backgroundColor: '#0e848d',
+                      color: '#ffffff',
+                      fontWeight: 700,
+                      cursor: guardandoDireccion ? 'wait' : 'pointer',
+                      opacity: guardandoDireccion ? 0.6 : 1,
+                    }}
+                  >
+                    {guardandoDireccion ? 'Guardando…' : 'Guardar dirección'}
+                  </button>
+                  <label
+                    style={{
+                      gridColumn: '1 / -1',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '3px',
+                      fontSize: '11px',
+                      color: '#475569',
+                    }}
+                  >
+                    Observaciones
+                    <textarea
+                      rows={2}
+                      value={direccionFicha.observaciones}
+                      onChange={(e) => setDireccionFicha((d) => ({ ...d, observaciones: e.target.value }))}
+                      placeholder="Observaciones administrativas de la ficha…"
+                      style={{ ...inputStyle, resize: 'vertical' }}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Notas de salud (como en el software anterior): alergias,
+                  antecedentes, medicación y reclamaciones */}
+              <div
+                style={{
+                  border: '1px solid #fecaca',
+                  borderRadius: '10px',
+                  padding: '10px 12px',
+                  backgroundColor: '#fef2f2',
+                }}
+              >
+                <div style={{ fontWeight: 700, fontSize: '12px', marginBottom: '8px', color: '#7f1d1d' }}>
+                  Notas de salud
+                </div>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                    gap: '8px',
+                  }}
+                >
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '11px', color: '#7f1d1d' }}>
+                    Alergias
+                    <textarea
+                      rows={2}
+                      value={notasSalud.alergias}
+                      onChange={(e) => setNotasSalud((n) => ({ ...n, alergias: e.target.value }))}
+                      placeholder="Penicilina, látex…"
+                      style={{ ...inputStyle, backgroundColor: '#ffffff', resize: 'vertical' }}
+                    />
+                  </label>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '11px', color: '#7f1d1d' }}>
+                    Antecedentes médicos
+                    <textarea
+                      rows={2}
+                      value={notasSalud.antecedentesMed}
+                      onChange={(e) => setNotasSalud((n) => ({ ...n, antecedentesMed: e.target.value }))}
+                      placeholder="Diabetes, hipertensión, cardiopatía…"
+                      style={{ ...inputStyle, backgroundColor: '#ffffff', resize: 'vertical' }}
+                    />
+                  </label>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '11px', color: '#7f1d1d' }}>
+                    Medicación
+                    <textarea
+                      rows={2}
+                      value={notasSalud.medicacion}
+                      onChange={(e) => setNotasSalud((n) => ({ ...n, medicacion: e.target.value }))}
+                      placeholder="Tratamiento habitual…"
+                      style={{ ...inputStyle, backgroundColor: '#ffffff', resize: 'vertical' }}
+                    />
+                  </label>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '11px', color: '#7f1d1d' }}>
+                    Reclamaciones
+                    <textarea
+                      rows={2}
+                      value={notasSalud.reclamaciones}
+                      onChange={(e) => setNotasSalud((n) => ({ ...n, reclamaciones: e.target.value }))}
+                      placeholder="Reclamaciones o quejas del paciente…"
+                      style={{ ...inputStyle, backgroundColor: '#ffffff', resize: 'vertical' }}
+                    />
+                  </label>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void guardarNotasSaludFicha()}
+                  disabled={guardandoNotasSalud}
+                  style={{
+                    marginTop: '8px',
+                    padding: '8px 12px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    backgroundColor: '#b91c1c',
+                    color: '#ffffff',
+                    fontWeight: 700,
+                    cursor: guardandoNotasSalud ? 'wait' : 'pointer',
+                    opacity: guardandoNotasSalud ? 0.6 : 1,
+                  }}
+                >
+                  {guardandoNotasSalud ? 'Guardando…' : 'Guardar notas de salud'}
+                </button>
+              </div>
+
+              {/* Últimos tratamientos (panel «Latest Procedures» del software
+                  anterior) + Plan de tratamientos con «Imprimir plan» */}
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+                  gap: '12px',
+                }}
+              >
+                <div
+                  style={{
+                    backgroundColor: '#f8fafc',
+                    border: '1px solid #e2e8f0',
+                    borderRadius: '10px',
+                    padding: '12px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '6px',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      fontSize: '12px',
+                      fontWeight: 800,
+                      color: '#334155',
+                    }}
+                  >
+                    ÚLTIMOS TRATAMIENTOS
+                    <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>
+                      {(ficha?.ultimosTratamientos || []).length}
+                    </span>
+                  </div>
+                  {(ficha?.ultimosTratamientos || []).length === 0 ? (
+                    <div style={{ fontSize: '12px', color: '#64748b' }}>
+                      Todavía no hay tratamientos realizados: se irán acumulando al completar citas y pasos de los procesos.
+                    </div>
+                  ) : (
+                    (ficha?.ultimosTratamientos || []).map((t, indice) => (
+                      <a
+                        key={`${t.tipo}-${t.fecha}-${indice}`}
+                        href={`#${t.tipo}`}
+                        onClick={(e) => e.preventDefault()}
+                        style={{
+                          fontSize: '12px',
+                          color: '#0369a1',
+                          textDecoration: 'underline',
+                          backgroundColor: '#ffffff',
+                          border: '1px solid #e2e8f0',
+                          borderRadius: '6px',
+                          padding: '5px 8px',
+                        }}
+                        title={t.profesional || undefined}
+                      >
+                        {new Date(t.fecha).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' })}{' '}
+                        ·{' '}
+                        {new Date(t.horaInicio).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}
+                        {' - '}
+                        {new Date(t.horaFin).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}{' '}
+                        =&gt; {t.nombre}
+                        {t.piezaDental ? ` (pieza ${t.piezaDental})` : ''}
+                      </a>
+                    ))
+                  )}
+                </div>
+
+                <div
+                  style={{
+                    backgroundColor: '#f0fdf4',
+                    border: '1px solid #bbf7d0',
+                    borderRadius: '10px',
+                    padding: '12px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '8px',
+                    }}
+                  >
+                    <div style={{ fontSize: '12px', fontWeight: 800, color: '#14532d' }}>
+                      PLAN DE TRATAMIENTOS
+                    </div>
+                    <button
+                      type="button"
+                      onClick={imprimirPlan}
+                      style={{
+                        padding: '6px 10px',
+                        borderRadius: '8px',
+                        border: '1px solid #86efac',
+                        backgroundColor: '#ffffff',
+                        color: '#15803d',
+                        fontWeight: 700,
+                        fontSize: '12px',
+                        cursor: 'pointer',
+                      }}
+                      title="Abre una ventana con el plan listo para imprimir o guardar en PDF"
+                    >
+                      🖨 Imprimir Plan
+                    </button>
+                  </div>
+                  {(ficha?.procesos || []).length === 0 ? (
+                    <div style={{ fontSize: '12px', color: '#4d7c0f' }}>
+                      Sin procesos todavía: créalos desde la sección <strong>Proceso</strong> eligiendo a{' '}
+                      {pacienteActual.nombre} y verás aquí su plan con el progreso.
+                    </div>
+                  ) : (
+                    (ficha?.procesos || []).map((proc) => {
+                      const realizados = proc.items.filter((i) => i.estado === 'REALIZADO').length;
+                      const porcentaje =
+                        proc.items.length > 0 ? Math.round((realizados / proc.items.length) * 100) : 0;
+                      const colorEstado: Record<string, string> = {
+                        ACTIVO: '#15803d',
+                        PAUSADO: '#b45309',
+                        FINALIZADO: '#0369a1',
+                        CANCELADO: '#b91c1c',
+                      };
+                      return (
+                        <div
+                          key={proc.id}
+                          style={{
+                            backgroundColor: '#ffffff',
+                            border: '1px solid #dcfce7',
+                            borderRadius: '8px',
+                            padding: '8px 10px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '4px',
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'baseline',
+                              gap: '6px',
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            <strong style={{ fontSize: '12px' }}>{proc.titulo}</strong>
+                            <span style={{ fontSize: '10px', color: '#64748b' }}>{proc.codigo}</span>
+                          </div>
+                          <div style={{ fontSize: '11px', color: '#475569' }}>
+                            <span
+                              style={{
+                                color: colorEstado[proc.estado] || '#475569',
+                                fontWeight: 700,
+                              }}
+                            >
+                              {proc.estado}
+                            </span>
+                            {proc.profesional ? ` · ${proc.profesional}` : ''} · {realizados}/{proc.items.length}{' '}
+                            ({porcentaje} %)
+                          </div>
+                          <div style={{ height: '6px', backgroundColor: '#e2e8f0', borderRadius: '3px', overflow: 'hidden' }}>
+                            <div style={{ width: `${porcentaje}%`, height: '100%', backgroundColor: '#22c55e' }} />
+                          </div>
+                          {proc.items.map((it) => (
+                            <div
+                              key={it.id}
+                              style={{
+                                fontSize: '11px',
+                                color: it.estado === 'REALIZADO' ? '#15803d' : '#475569',
+                                fontWeight: it.estado === 'REALIZADO' ? 700 : 400,
+                              }}
+                            >
+                              {it.estado === 'REALIZADO' ? '✓' : it.estado === 'EN_CURSO' ? '→' : '·'} {it.nombre}
+                              {it.piezaDental ? ` (pieza ${it.piezaDental})` : ''}
+                              {it.fechaRealizacion ? ` — ${it.fechaRealizacion}` : ''}
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
               </div>
 

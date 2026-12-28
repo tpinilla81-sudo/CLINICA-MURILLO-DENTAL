@@ -150,7 +150,6 @@ export default function ModalPrepararConsentimientos({
     return () => {
       vivo = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [citaId, clinicaId, sesion?.rol, sesion?.usuarioId]);
 
   const edad = edadDe(paciente.fechaNacimiento);

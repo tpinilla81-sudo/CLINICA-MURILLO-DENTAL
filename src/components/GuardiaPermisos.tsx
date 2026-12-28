@@ -25,6 +25,7 @@ const RUTA_A_SECCION: Record<string, string> = {
   '/inventario': 'inventario',
   '/facturacion': 'facturacion',
   '/proceso': 'proceso',
+  '/consentimientos': 'consentimientos',
   '/inicio-profesional': 'agenda',
 };
 
@@ -38,6 +39,7 @@ const SECCION_A_RUTA: Record<string, { href: string; label: string }> = {
   inventario: { href: '/inventario', label: 'Inventario' },
   facturacion: { href: '/facturacion', label: 'Facturación' },
   proceso: { href: '/proceso', label: 'Proceso' },
+  consentimientos: { href: '/consentimientos', label: 'Consentimientos' },
 };
 
 const BRAND = {

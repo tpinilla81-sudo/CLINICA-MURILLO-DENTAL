@@ -141,6 +141,7 @@ const DICCIONARIO: Regla[] = [
       /apellidos\s+y\s+nombre/i,
       /\bd\.?\s*\/\s*d[oñ]a?\.?/i, // «D./Dña.______» (formularios clásicos)
       /\bd[oñ]a\.?/i,
+      /don\s*\/\s*do[oñ]a/i, // «Don/Doña ______» (cabecera clásica de los CI)
       /\bnombre\b/i,
     ],
     excluye: /dentista|doctor|\bdr\b|m[eé]dico|colegiado|titulado/i, // «Nombre del dentista que…»

@@ -52,6 +52,17 @@ Esta descarga contiene el proyecto **completo y verificado**:
 > Nota: la primera migración tras mucho tiempo puede tardar unos segundos más (Neon puede estar
 > suspendido por inactividad); si el build fallara por la BD, basta con reintentar el despliegue.
 
+### ¿Sin terminal? Subida con la WEB de GitHub (importante)
+
+Si subes el código desde la propia página de GitHub (sin `git`), **no arrastres el proyecto entero**:
+la web solo acepta **100 archivos por commit** y la subida se queda a medias (es lo que pasó con el
+primer intento: Vercel falló porque `prisma/schema.prisma` y `src/lib/consentimientosBd.ts` no
+llegaron). Usa en su lugar el paquete **`reparacion-github-web-20261228.zip`** — **93 archivos**:
+los que cambian desde tu último push más las dependencias antiguas que importan, todo en un solo
+commit — y sigue el paso a paso de **`LEEME-REPARACION-GITHUB.md`**:
+`Add file → Upload files` → arrastrar `prisma`, `src`, `tests`, `scripts` y los 5 archivos sueltos en
+un solo commit. Los archivos repetidos se sobreescriben con la versión buena.
+
 ## Variables de entorno
 
 No hay ninguna nueva: sigue haciendo falta `DATABASE_URL` (Neon), `SESSION_SECRET`, `TZ`,
